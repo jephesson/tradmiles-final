@@ -625,6 +625,8 @@ export default function NovaVendaClient({
 
   // funcionários (para cartão)
   const [users, setUsers] = useState<UserLite[]>([]);
+  /** Emissores ativos: só para atribuir a venda (não entram como dono de cartão da taxa). */
+  const [emissores, setEmissores] = useState<UserLite[]>([]);
 
   // vendedor da venda (por padrão: usuário logado)
   const [assignSellerOpen, setAssignSellerOpen] = useState(false);
@@ -1010,13 +1012,16 @@ export default function NovaVendaClient({
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch(withTs("/api/funcionarios"), {
+        const res = await fetch(withTs("/api/funcionarios?comEmissores=1"), {
           cache: "no-store",
           credentials: "include",
         });
         const json = await res.json().catch(() => ({}));
         if (json?.ok) {
           const data: FuncItem[] = json?.data || [];
+          setEmissores(
+            ((json?.emissores || []) as UserLite[]).filter((x) => x?.id && x?.name && x?.login)
+          );
           setUsers(
             (data || [])
               .filter((x) => x?.id && x?.name && x?.login)
@@ -1057,8 +1062,12 @@ export default function NovaVendaClient({
 
   const effectiveSeller = useMemo(() => {
     if (!assignedSellerId) return me;
-    return users.find((x) => x.id === assignedSellerId) || me;
-  }, [assignedSellerId, users, me]);
+    return (
+      users.find((x) => x.id === assignedSellerId) ||
+      emissores.find((x) => x.id === assignedSellerId) ||
+      me
+    );
+  }, [assignedSellerId, users, emissores, me]);
 
   const effectiveSellerLabel = useMemo(() => {
     if (!effectiveSeller?.id) return "Usuário logado";
@@ -3570,6 +3579,15 @@ export default function NovaVendaClient({
                                 {u.name} (@{u.login})
                               </option>
                             ))}
+                          {emissores.length ? (
+                            <optgroup label="Emissores">
+                              {emissores.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.name} (@{u.login})
+                                </option>
+                              ))}
+                            </optgroup>
+                          ) : null}
                         </select>
                         {assignedSellerId ? (
                           <button

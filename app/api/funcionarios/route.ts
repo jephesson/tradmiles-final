@@ -45,7 +45,7 @@ function slugifyId(v: string) {
 // =========================
 // GET /api/funcionarios
 // =========================
-export async function GET() {
+export async function GET(req: Request) {
   try {
     // Emissor só precisa dos sócios (dono do cartão da taxa), sem CPF/PIX.
     const sess = await getSessionServer().catch(() => null);
@@ -98,7 +98,17 @@ export async function GET() {
       _count: serializeCedenteBreakdown(breakdowns.get(u.id)!),
     }));
 
-    return NextResponse.json({ ok: true, data }, { headers: noCacheHeaders() });
+    // ?comEmissores=1 (Nova venda): emissores ativos, para atribuir a venda a eles.
+    const comEmissores = new URL(req.url).searchParams.get("comEmissores") === "1";
+    const emissores = comEmissores
+      ? await prisma.user.findMany({
+          where: { role: "emissor", isActive: true, ...(sess?.team ? { team: sess.team } : {}) },
+          orderBy: { name: "asc" },
+          select: { id: true, name: true, login: true },
+        })
+      : undefined;
+
+    return NextResponse.json({ ok: true, data, emissores }, { headers: noCacheHeaders() });
   } catch (e: any) {
     console.error("Erro /api/funcionarios:", e);
     return NextResponse.json(
