@@ -79,6 +79,8 @@ const EMISSOR_API: ApiRule[] = [
   { prefix: "/api/me" },
   { prefix: "/api/vendas", exact: true, methods: ["POST"] },
   { prefix: "/api/vendas/sugestoes", methods: ["GET"] },
+  // Finalizar a compra quando a conta fica sem pontos (a API não devolve o lucro para o emissor).
+  { prefix: "/api/vendas/compras-finalizar", exact: true, methods: ["PATCH"] },
   { prefix: "/api/emissor/ganhos", methods: ["GET"] },
   { prefix: "/api/vendas/latam-receipt", methods: ["POST"] },
   { prefix: "/api/cedentes/credentials", methods: ["GET"] },

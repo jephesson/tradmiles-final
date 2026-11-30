@@ -143,6 +143,13 @@ export async function PATCH(req: Request) {
       fallbackBasis: "PURCHASE_FINALIZED",
     });
 
+    if (session.role === "emissor") {
+      // Emissor finaliza, mas não vê lucro nem rateio.
+      return NextResponse.json({
+        ok: true,
+        purchase: { id: out.id, numero: out.numero, finalizedAt: out.finalizedAt },
+      });
+    }
     return NextResponse.json({ ok: true, purchase: out, payoutAutoCompute });
   } catch (e: unknown) {
     return NextResponse.json(

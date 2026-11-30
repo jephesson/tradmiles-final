@@ -1546,7 +1546,10 @@ export default function NovaVendaClient({
     purchaseId: string;
     purchaseNumero: string;
     remainingPoints: number;
-    profitCents: number;
+    /** Ausente para o emissor (não vê o lucro). */
+    profitCents?: number;
+    profitHidden?: boolean;
+    negativeProfit?: boolean;
     threshold: number;
   } | null>(null);
   const [finalizeSuggestOpen, setFinalizeSuggestOpen] = useState(false);
@@ -1656,7 +1659,9 @@ export default function NovaVendaClient({
           purchaseId: string;
           purchaseNumero: string;
           remainingPoints: number;
-          profitCents: number;
+          profitCents?: number;
+          profitHidden?: boolean;
+          negativeProfit?: boolean;
           threshold: number;
         } | null;
       }>("/api/vendas", {
@@ -4823,18 +4828,26 @@ export default function NovaVendaClient({
                   {fmtInt(finalizeSuggest.remainingPoints)} pts
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-slate-600">Lucro da conta</span>
-                <span
-                  className={cn(
-                    "font-semibold tabular-nums",
-                    finalizeSuggest.profitCents >= 0 ? "text-emerald-700" : "text-rose-700"
-                  )}
-                >
-                  {fmtMoneyBR(finalizeSuggest.profitCents)}
-                </span>
-              </div>
+              {finalizeSuggest.profitHidden ? null : (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-slate-600">Lucro da conta</span>
+                  <span
+                    className={cn(
+                      "font-semibold tabular-nums",
+                      (finalizeSuggest.profitCents ?? 0) >= 0 ? "text-emerald-700" : "text-rose-700"
+                    )}
+                  >
+                    {fmtMoneyBR(finalizeSuggest.profitCents ?? 0)}
+                  </span>
+                </div>
+              )}
             </div>
+
+            {finalizeSuggest.profitHidden && finalizeSuggest.negativeProfit ? (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                <b>Atenção:</b> esta conta está dando prejuízo. Antes de finalizar, avise o seu sócio.
+              </div>
+            ) : null}
 
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <button

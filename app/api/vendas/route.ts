@@ -811,13 +811,15 @@ export async function POST(req: Request) {
 
       return {
         sale,
-        // Emissor não finaliza compra (rateio é dos sócios).
-        finalizeSuggest: shouldSuggest && session?.role !== "emissor"
+        // Emissor também finaliza, mas não vê o lucro: só se a conta deu prejuízo.
+        finalizeSuggest: shouldSuggest
           ? {
               purchaseId: purchaseIdReal,
               purchaseNumero: purchase.numero,
               remainingPoints: accountPointsAfter,
-              profitCents,
+              ...(session?.role === "emissor"
+                ? { profitHidden: true, negativeProfit: profitCents < 0 }
+                : { profitCents }),
               threshold: finalizeSuggestBelowPoints,
             }
           : null,
