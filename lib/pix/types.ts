@@ -44,6 +44,8 @@ export type PixMatchResult = {
   matchedTotalCents: number;
   amountDiffCents: number;
   employeeName: string | null;
+  /** Mais de uma combinação de vendas dá o valor do Pix: não pré-marcar nenhuma. */
+  ambiguous?: boolean;
   alreadyPaidSale?: PixMatchSale | null;
 };
 

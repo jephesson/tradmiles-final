@@ -50,38 +50,39 @@ function groupByCliente(sales: PendingSaleLite[]) {
  * Soma (ou subconjunto) das vendas pendentes do mesmo cliente ≈ valor do Pix.
  * Prioriza: soma total do cliente → depois subconjunto.
  */
+type GroupedFind = { sales: PendingSaleLite[]; ambiguous: boolean; clienteSales: PendingSaleLite[] };
+
 function findClienteGroupedMatch(
   sales: PendingSaleLite[],
   target: number,
   preferClienteIds?: Set<string>
-): PendingSaleLite[] | null {
+): GroupedFind | null {
   const byCliente = groupByCliente(sales);
-  type Cand = { sales: PendingSaleLite[]; diff: number; fullGroup: boolean; preferred: boolean };
+  type Cand = GroupedFind & { diff: number; fullGroup: boolean; preferred: boolean };
   const cands: Cand[] = [];
 
   for (const [clienteId, list] of byCliente) {
-    if (list.length < 1) continue;
+    if (list.length < 2) continue;
     const preferred = preferClienteIds?.has(clienteId) ?? false;
     const tol = groupAmountTolerance(target, preferred);
     const fullSum = list.reduce((a, s) => a + s.totalCents, 0);
     const fullDiff = Math.abs(fullSum - target);
 
-    if (list.length >= 2 && fullDiff <= tol) {
-      cands.push({ sales: list, diff: fullDiff, fullGroup: true, preferred });
+    if (fullDiff <= tol) {
+      cands.push({ sales: list, ambiguous: false, clienteSales: list, diff: fullDiff, fullGroup: true, preferred });
       continue;
     }
 
-    if (list.length >= 2) {
-      const subset = subsetSumClose(list, target, Math.min(12, list.length), tol);
-      if (subset && subset.length >= 2) {
-        const sum = subset.reduce((a, s) => a + s.totalCents, 0);
-        cands.push({
-          sales: subset,
-          diff: Math.abs(sum - target),
-          fullGroup: false,
-          preferred,
-        });
-      }
+    const r = searchSubsets(list, target, tol);
+    if (r.best && r.best.length >= 2) {
+      cands.push({
+        sales: r.best,
+        ambiguous: r.ambiguous,
+        clienteSales: list,
+        diff: r.bestDiff,
+        fullGroup: false,
+        preferred,
+      });
     }
   }
 
@@ -94,37 +95,66 @@ function findClienteGroupedMatch(
     return b.sales.length - a.sales.length;
   });
 
-  return cands[0]!.sales;
+  const top = cands[0]!;
+  // Dois clientes diferentes com combinação quase igual também é dúvida.
+  const second = cands[1];
+  const otherClienteClose =
+    !top.preferred && second && second.diff <= top.diff + AMBIGUOUS_WINDOW_CENTS;
+  return otherClienteClose ? { ...top, ambiguous: true } : top;
 }
 
-function subsetSumClose(
+/** Diferença extra (centavos) em que outra combinação conta como "também bate". */
+const AMBIGUOUS_WINDOW_CENTS = 150;
+/** Até quantas pendências do mesmo cliente entram na busca (antes eram só as 12 mais novas). */
+const SUBSET_MAX_ITEMS = 26;
+
+type SubsetSearch = { best: PendingSaleLite[] | null; bestDiff: number; ambiguous: boolean };
+
+/**
+ * Procura a combinação de vendas (2+) cuja soma fica mais perto do Pix.
+ * Também diz se há OUTRA combinação quase tão boa: aí não dá para saber quais vendas o cliente pagou.
+ */
+function searchSubsets(
   items: PendingSaleLite[],
   target: number,
-  maxItems = 10,
-  tol = AMOUNT_CLOSE_CENTS
-): PendingSaleLite[] | null {
-  if (items.length > maxItems) {
-    items = [...items]
-      .sort((a, b) => b.date.getTime() - a.date.getTime() || b.totalCents - a.totalCents)
-      .slice(0, maxItems);
+  tol = AMOUNT_CLOSE_CENTS,
+  maxItems = SUBSET_MAX_ITEMS
+): SubsetSearch {
+  let list = [...items];
+  if (list.length > maxItems) {
+    list = list.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, maxItems);
   }
-  const n = items.length;
-  let best: PendingSaleLite[] | null = null;
-  let bestDiff = Number.POSITIVE_INFINITY;
+  list.sort((a, b) => b.totalCents - a.totalCents);
+  const n = list.length;
+  const suffix = new Array<number>(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) suffix[i] = suffix[i + 1]! + list[i]!.totalCents;
 
-  function backtrack(idx: number, sum: number, picked: PendingSaleLite[]) {
-    const diff = Math.abs(sum - target);
-    if (picked.length >= 2 && diff < bestDiff && diff <= tol) {
-      bestDiff = diff;
-      best = [...picked];
+  const found: Array<{ idx: number[]; diff: number }> = [];
+  let nodes = 0;
+  const NODE_LIMIT = 3_000_000;
+  const picked: number[] = [];
+
+  function walk(i: number, sum: number) {
+    if (++nodes > NODE_LIMIT || found.length > 200) return;
+    if (picked.length >= 2) {
+      const diff = Math.abs(sum - target);
+      if (diff <= tol) found.push({ idx: [...picked], diff });
     }
-    if (idx >= n || sum > target + tol) return;
-    backtrack(idx + 1, sum + items[idx]!.totalCents, [...picked, items[idx]!]);
-    backtrack(idx + 1, sum, picked);
+    if (i >= n) return;
+    if (sum > target + tol) return;
+    if (sum + suffix[i]! < target - tol) return;
+    picked.push(i);
+    walk(i + 1, sum + list[i]!.totalCents);
+    picked.pop();
+    walk(i + 1, sum);
   }
+  walk(0, 0);
 
-  backtrack(0, 0, []);
-  return best;
+  if (!found.length) return { best: null, bestDiff: Number.POSITIVE_INFINITY, ambiguous: false };
+  found.sort((a, b) => a.diff - b.diff || b.idx.length - a.idx.length);
+  const top = found[0]!;
+  const ambiguous = found.length > 1 && found[1]!.diff <= top.diff + AMBIGUOUS_WINDOW_CENTS;
+  return { best: top.idx.map((k) => list[k]!), bestDiff: top.diff, ambiguous };
 }
 
 function mapSale(s: PendingSaleLite, pixAmount: number, reason: string, groupMatched = false): PixMatchSale {
@@ -195,8 +225,27 @@ function reasonFor(sale: PendingSaleLite, parsed: ParsedPixEmail, learned: boole
 function groupedResult(
   grouped: PendingSaleLite[],
   parsed: ParsedPixEmail,
-  learnedClienteIds: Set<string>
+  learnedClienteIds: Set<string>,
+  ambiguity?: { ambiguous: boolean; clienteSales: PendingSaleLite[] }
 ): PixMatchResult {
+  if (ambiguity?.ambiguous) {
+    // Mais de uma combinação dá o valor: mostra todas as pendências do cliente e não marca nenhuma.
+    const all = [...ambiguity.clienteSales].sort((a, b) => a.date.getTime() - b.date.getTime());
+    const clienteNome = all[0]?.clienteNome || grouped[0]?.clienteNome || "cliente";
+    const total = all.reduce((a, s) => a + s.totalCents, 0);
+    return {
+      classification: "CLIENT_PAYMENT",
+      classificationLabel: `${clienteNome}: mais de uma combinação de vendas dá ${fmtMoney(parsed.amountCents)}`,
+      suggestedSales: all.map((s) =>
+        mapSale(s, parsed.amountCents, reasonFor(s, parsed, learnedClienteIds.has(s.clienteId), true), true)
+      ),
+      matchKind: "grouped",
+      ambiguous: true,
+      matchedTotalCents: total,
+      amountDiffCents: parsed.amountCents - total,
+      employeeName: null,
+    };
+  }
   const total = grouped.reduce((a, s) => a + s.totalCents, 0);
   const clienteNome = grouped[0]?.clienteNome || "cliente";
   const diff = parsed.amountCents - total;
@@ -359,8 +408,8 @@ export function classifyAndMatchPix(args: {
 
   // 2) Agrupamento por cliente (soma das pendências = Pix) — antes de nome fraco / venda isolada
   const clienteGroup = findClienteGroupedMatch(pendingSales, parsed.amountCents, preferClienteIds);
-  if (clienteGroup?.length) {
-    return groupedResult(clienteGroup, parsed, learnedClienteIds);
+  if (clienteGroup?.sales.length) {
+    return groupedResult(clienteGroup.sales, parsed, learnedClienteIds, clienteGroup);
   }
 
   // 3) Venda única com valor próximo (só no pagador conhecido / nome — não pega outro pendente solto)
@@ -390,14 +439,9 @@ export function classifyAndMatchPix(args: {
   for (const pool of [byLearned, byName]) {
     if (pool.length < 2) continue;
     const preferred = pool === byLearned || pool === byName;
-    const grouped = subsetSumClose(
-      pool,
-      parsed.amountCents,
-      Math.min(12, pool.length),
-      groupAmountTolerance(parsed.amountCents, preferred)
-    );
-    if (grouped?.length) {
-      return groupedResult(grouped, parsed, learnedClienteIds);
+    const r = searchSubsets(pool, parsed.amountCents, groupAmountTolerance(parsed.amountCents, preferred));
+    if (r.best?.length) {
+      return groupedResult(r.best, parsed, learnedClienteIds, { ambiguous: r.ambiguous, clienteSales: pool });
     }
   }
 

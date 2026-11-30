@@ -28,12 +28,15 @@ export async function POST(req: Request) {
     : [];
   const gmailMessageId = String(body.gmailMessageId || "").trim() || null;
   const payerName = String(body.payerName || "").trim();
+  const viaPainel = body.via === "painel";
 
   if (!saleIds.length) return bad("Informe ao menos uma venda (saleIds).");
 
   try {
     const now = new Date();
-    const note = gmailMessageId?.startsWith("inter:")
+    const note = viaPainel
+      ? "Marcada como paga em lote no Painel de vendas"
+      : gmailMessageId?.startsWith("inter:")
       ? `Pix confirmado via extrato Inter ${gmailMessageId}`
       : gmailMessageId
         ? `Pix confirmado via e-mail ${gmailMessageId}`
@@ -79,7 +82,7 @@ export async function POST(req: Request) {
             saleId: sale.id,
             actorId: session.id,
             actorLogin: session.login,
-            action: "PAYMENT_PIX_ALERT",
+            action: viaPainel ? "PAYMENT_BULK" : "PAYMENT_PIX_ALERT",
             note,
             after: { paymentStatus: "PAID", paidAt: now.toISOString() },
           })),

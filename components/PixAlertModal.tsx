@@ -1,10 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, X, CheckCircle2, AlertTriangle, Banknote } from "lucide-react";
+import { Loader2, X, CheckCircle2, AlertTriangle, Banknote, ClipboardList } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { PixAlertRow } from "@/lib/pix/types";
+import type { PixAlertRow, PixMatchSale } from "@/lib/pix/types";
+
+type ListaSale = {
+  saleId: string;
+  numero: string;
+  locator: string | null;
+  totalCents: number;
+  date: string;
+  status: "PENDING" | "PAID" | "CANCELED";
+  clienteId: string;
+  clienteNome: string;
+};
+
+type ListaResult = { via: "texto" | "ia"; locators: string[]; notFound: string[]; sales: ListaSale[] };
 
 function fmtMoney(cents: number) {
   return ((cents || 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -31,6 +44,13 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
   const [mounted, setMounted] = useState(false);
+  // Lista/print que o cliente mandou: marca exatamente aqueles localizadores.
+  const [listaOpen, setListaOpen] = useState(false);
+  const [listaText, setListaText] = useState("");
+  const [listaImage, setListaImage] = useState("");
+  const [listaBusy, setListaBusy] = useState(false);
+  const [listaErr, setListaErr] = useState("");
+  const [lista, setLista] = useState<ListaResult | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -55,8 +75,16 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
         if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao analisar Pix.");
         const data = json as PixAlertRow;
         setRow(data);
-        // Grupo que bate com o Pix: pré-seleciona todas; senão só a mais provável
-        if (data.match.matchKind === "grouped" && data.match.suggestedSales.length) {
+        setLista(null);
+        setListaOpen(Boolean(data.match.ambiguous));
+        setListaText("");
+        setListaImage("");
+        setListaErr("");
+        // Mais de uma combinação bate: não pré-marca nada (o cliente diz quais pagou).
+        if (data.match.ambiguous) {
+          setSelected(new Set());
+        } else if (data.match.matchKind === "grouped" && data.match.suggestedSales.length) {
+          // Grupo que bate com o Pix: pré-seleciona todas; senão só a mais provável
           setSelected(new Set(data.match.suggestedSales.map((s) => s.saleId)));
         } else {
           const first = data.match.suggestedSales[0];
@@ -70,6 +98,66 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
       }
     })();
   }, [messageId]);
+
+  // Vendas mostradas: as sugeridas + as pendentes da lista do cliente que não estavam nelas.
+  const shownSales = useMemo<PixMatchSale[]>(() => {
+    const base = row?.match.suggestedSales || [];
+    const extra = (lista?.sales || [])
+      .filter((l) => l.status === "PENDING" && !base.some((b) => b.saleId === l.saleId))
+      .map((l) => ({
+        saleId: l.saleId,
+        numero: l.numero,
+        locator: l.locator,
+        totalCents: l.totalCents,
+        clienteId: l.clienteId,
+        clienteNome: l.clienteNome,
+        date: l.date,
+        program: "",
+        amountDiffCents: 0,
+        reason: "da lista do cliente",
+      }));
+    return [...base, ...extra];
+  }, [row, lista]);
+
+  const selectedCents = shownSales
+    .filter((s) => selected.has(s.saleId))
+    .reduce((a, s) => a + s.totalCents, 0);
+
+  async function lerLista() {
+    if (!listaText.trim() && !listaImage) {
+      setListaErr("Cole o texto ou o print da lista.");
+      return;
+    }
+    setListaBusy(true);
+    setListaErr("");
+    try {
+      const res = await fetch("/api/emails/pix-alerts/lista", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: listaText, image: listaImage || undefined }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) throw new Error(json?.error || "Falha ao ler a lista.");
+      const data = json as ListaResult;
+      setLista(data);
+      setSelected(new Set(data.sales.filter((x) => x.status === "PENDING").map((x) => x.saleId)));
+    } catch (e) {
+      setListaErr(e instanceof Error ? e.message : "Erro ao ler a lista.");
+    } finally {
+      setListaBusy(false);
+    }
+  }
+
+  function onListaPaste(e: React.ClipboardEvent) {
+    const file = Array.from(e.clipboardData.items)
+      .find((i) => i.type.startsWith("image/"))
+      ?.getAsFile();
+    if (!file) return;
+    e.preventDefault();
+    const reader = new FileReader();
+    reader.onload = () => setListaImage(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  }
 
   if (!messageId || !mounted) return null;
 
@@ -159,13 +247,90 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
                 )}
               </div>
 
-              {row.match.amountDiffCents !== 0 && row.match.suggestedSales.length > 0 && (
+              {row.match.amountDiffCents !== 0 && row.match.suggestedSales.length > 0 && !row.match.ambiguous && (
                 <div className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   Valor do Pix e da venda não são iguais (diferença de{" "}
                   {fmtMoney(Math.abs(row.match.amountDiffCents))}). Confira antes de marcar como pago.
                 </div>
               )}
+
+              {row.match.ambiguous ? (
+                <div className="flex items-start gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  Mais de uma combinação das vendas deste cliente dá esse valor, então nada foi marcado sozinho.
+                  Cole abaixo a lista ou o print que o cliente mandou, ou marque à mão.
+                </div>
+              ) : null}
+
+              {row.parsed?.direction !== "OUT" && row.match.classification !== "COMPANY_INTERNAL" ? (
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <button
+                    type="button"
+                    onClick={() => setListaOpen((v) => !v)}
+                    className="flex w-full items-center gap-2 text-left text-sm font-semibold text-slate-800"
+                  >
+                    <ClipboardList className="h-4 w-4 text-slate-500" />
+                    Conferir com a lista do cliente
+                    <span className="ml-auto text-xs font-normal text-slate-500">{listaOpen ? "fechar" : "abrir"}</span>
+                  </button>
+                  {listaOpen ? (
+                    <div className="mt-2 space-y-2">
+                      <textarea
+                        value={listaText}
+                        onChange={(e) => setListaText(e.target.value)}
+                        onPaste={onListaPaste}
+                        rows={4}
+                        placeholder="Cole aqui o texto do pagamento ou o print (Ctrl/Cmd+V). Os localizadores da lista são marcados."
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-slate-900/10"
+                      />
+                      {listaImage ? (
+                        <div className="flex items-center gap-2 text-xs text-slate-600">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={listaImage} alt="Print colado" className="h-12 rounded border border-slate-200" />
+                          Print colado (a IA lê os localizadores)
+                          <button type="button" className="text-red-600 hover:underline" onClick={() => setListaImage("")}>
+                            tirar
+                          </button>
+                        </div>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={listaBusy}
+                        onClick={() => void lerLista()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {listaBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                        Ler lista e marcar
+                      </button>
+                      {listaErr ? <div className="text-xs text-red-700">{listaErr}</div> : null}
+                      {lista ? (
+                        <div className="space-y-1 text-xs text-slate-700">
+                          <div>
+                            {lista.locators.length} localizador(es) lido(s){lista.via === "ia" ? " pela IA" : ""} ·{" "}
+                            {lista.sales.filter((x) => x.status === "PENDING").length} pendente(s) marcada(s)
+                          </div>
+                          {lista.sales.filter((x) => x.status === "PAID").length ? (
+                            <div className="text-emerald-800">
+                              Já estavam pagas:{" "}
+                              {lista.sales.filter((x) => x.status === "PAID").map((x) => x.locator).join(", ")}
+                            </div>
+                          ) : null}
+                          {lista.sales.filter((x) => x.status === "CANCELED").length ? (
+                            <div className="text-slate-500">
+                              Canceladas:{" "}
+                              {lista.sales.filter((x) => x.status === "CANCELED").map((x) => x.locator).join(", ")}
+                            </div>
+                          ) : null}
+                          {lista.notFound.length ? (
+                            <div className="text-amber-800">Não achei: {lista.notFound.join(", ")}</div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {row.match.matchKind === "already_paid" ? (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
@@ -185,17 +350,19 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
                     </>
                   )}
                 </div>
-              ) : row.match.suggestedSales.length > 0 ? (
+              ) : shownSales.length > 0 ? (
                 <div>
                   <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {row.match.matchKind === "grouped"
+                    {row.match.ambiguous
+                      ? "Pendências do cliente — marque as que este Pix pagou"
+                      : row.match.matchKind === "grouped"
                       ? "Vendas do mesmo cliente — soma bate com o Pix"
                       : row.match.matchKind === "probable" || row.match.matchKind === "close_amount"
                         ? "Mais provável — marque se for essa venda"
                         : "Vendas sugeridas — marque as pagas"}
                   </div>
                   <div className="space-y-2">
-                    {row.match.suggestedSales.map((s, idx) => {
+                    {shownSales.map((s, idx) => {
                       const checked = selected.has(s.saleId);
                       return (
                         <label
@@ -220,7 +387,7 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
                           />
                           <div className="min-w-0 flex-1">
                             <div className="font-medium text-slate-900">
-                              {idx === 0 ? "★ " : ""}
+                              {idx === 0 && !row.match.ambiguous ? "★ " : ""}
                               {s.clienteNome}
                             </div>
                             <div className="text-xs text-slate-600">
@@ -238,7 +405,23 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
                       );
                     })}
                   </div>
-                  {row.match.matchKind === "grouped" && (
+                  <div
+                    className={cn(
+                      "mt-2 rounded-lg border px-3 py-2 text-xs",
+                      selected.size && selectedCents === (row.parsed?.amountCents || 0)
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                        : "border-slate-200 bg-slate-50 text-slate-700"
+                    )}
+                  >
+                    Marcadas: <b>{selected.size}</b> · soma <b>{fmtMoney(selectedCents)}</b> · Pix{" "}
+                    <b>{fmtMoney(row.parsed?.amountCents || 0)}</b>
+                    {selected.size && selectedCents !== (row.parsed?.amountCents || 0)
+                      ? ` · diferença ${fmtMoney(Math.abs((row.parsed?.amountCents || 0) - selectedCents))}`
+                      : selected.size
+                        ? " · bate certinho"
+                        : ""}
+                  </div>
+                  {row.match.matchKind === "grouped" && !row.match.ambiguous && (
                     <div className="mt-2 flex items-start gap-1.5 text-xs text-emerald-800">
                       <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       {row.match.amountDiffCents
@@ -261,7 +444,7 @@ export default function PixAlertModal({ messageId, onClose, onConfirmed, onDismi
         </div>
 
         <div className="flex flex-wrap gap-2 border-t border-slate-100 px-5 py-3">
-          {row?.match.suggestedSales.length ? (
+          {shownSales.length ? (
             <button
               type="button"
               disabled={confirming || !selected.size}

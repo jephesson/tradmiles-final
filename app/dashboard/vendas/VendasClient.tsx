@@ -379,6 +379,9 @@ export default function VendasClient() {
   const [status, setStatus] = useState<StatusFilter>("PENDING");
 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  /** Vendas pendentes marcadas para "Marcar como pagas" de uma vez. */
+  const [bulkIds, setBulkIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [user, setUser] = useState<UserSession | null>(null);
   const [users, setUsers] = useState<UserLite[]>([]);
 
@@ -1111,6 +1114,57 @@ export default function VendasClient() {
     return { totalGeral, totalPend, totalPago, count: filtered.length };
   }, [filtered]);
 
+  const bulkRows = filtered.filter((r) => bulkIds.has(r.id) && r.paymentStatus === "PENDING");
+  const bulkCents = bulkRows.reduce((a, r) => a + pendingCentsOfSale(r), 0);
+  const pendingVisible = filtered.filter((r) => r.paymentStatus === "PENDING");
+  const allPendingChecked = pendingVisible.length > 0 && pendingVisible.every((r) => bulkIds.has(r.id));
+
+  function toggleBulk(id: string, on: boolean) {
+    setBulkIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  async function markBulkPaid() {
+    if (!bulkRows.length || bulkBusy) return;
+    const ok = window.confirm(
+      `Marcar ${bulkRows.length} venda(s) como paga(s)?\n\nTotal: ${fmtMoneyBR(bulkCents)}\n${bulkRows
+        .map((r) => `• ${r.numero}${r.locator ? ` · ${r.locator}` : ""} · ${fmtMoneyBR(pendingCentsOfSale(r))}`)
+        .join("\n")}`
+    );
+    if (!ok) return;
+    setBulkBusy(true);
+    try {
+      const ids = bulkRows.map((r) => r.id);
+      await api<{ ok: true; paidCount: number }>("/api/emails/pix-alerts/confirm", {
+        method: "POST",
+        body: JSON.stringify({ saleIds: ids, via: "painel" }),
+      });
+      const idSet = new Set(ids);
+      setRows((prev) =>
+        prev.map((x) =>
+          idSet.has(x.id)
+            ? {
+                ...x,
+                paymentStatus: "PAID",
+                receivable: x.receivable
+                  ? { ...x.receivable, status: "RECEIVED", receivedCents: x.totalCents, balanceCents: 0 }
+                  : x.receivable,
+              }
+            : x
+        )
+      );
+      setBulkIds(new Set());
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Falha ao marcar como pagas.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function togglePago(r: SaleRow) {
     if (updatingId) return;
     const payingCancelFine = saleHasUnpaidCancelFine(r);
@@ -1502,11 +1556,48 @@ export default function VendasClient() {
         />
       </div>
 
+      {bulkRows.length ? (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/95 px-4 py-3 shadow-sm backdrop-blur">
+          <div className="text-sm text-emerald-900">
+            <b>{bulkRows.length}</b> selecionada(s) · <b>{fmtMoneyBR(bulkCents)}</b>
+          </div>
+          <div className="ml-auto flex gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkIds(new Set())}
+              className="rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-sm font-medium text-emerald-900 hover:bg-emerald-100"
+            >
+              Limpar
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void markBulkPaid()}
+              className="rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {bulkBusy ? "Salvando…" : `Marcar ${bulkRows.length} como pagas`}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-200/40">
         <div className="overflow-x-auto">
           <table className="w-full min-w-0 table-fixed text-sm">
             <thead className="border-b border-slate-200 bg-slate-50/95">
               <tr className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <th className="w-[36px] py-3 pl-3 text-left">
+                  <input
+                    type="checkbox"
+                    aria-label="Selecionar todas as pendentes"
+                    title="Selecionar todas as pendentes da lista"
+                    disabled={!pendingVisible.length}
+                    checked={allPendingChecked}
+                    onChange={(e) =>
+                      setBulkIds(e.target.checked ? new Set(pendingVisible.map((r) => r.id)) : new Set())
+                    }
+                  />
+                </th>
                 <th className="w-[88px] px-3 py-3 text-left">Data</th>
                 <th className="w-[190px] px-3 py-3 text-left">Venda / Cliente</th>
                 <th className="w-[140px] px-3 py-3 text-left">Cedente</th>
@@ -1524,7 +1615,7 @@ export default function VendasClient() {
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 && !loading ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-0">
+                  <td colSpan={12} className="px-4 py-0">
                     <div className="flex flex-col items-center justify-center gap-2 py-14 text-center">
                       <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 ring-1 ring-slate-200/80">
                         <ShoppingBag className="h-6 w-6" strokeWidth={1.75} aria-hidden />
@@ -1549,6 +1640,16 @@ export default function VendasClient() {
                     onClick={() => setDetailsId(r.id)}
                     title="Clique para ver detalhes"
                   >
+                    <td className="py-3 pl-3" onClick={(e) => e.stopPropagation()}>
+                      {r.paymentStatus === "PENDING" ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Selecionar ${r.numero}`}
+                          checked={bulkIds.has(r.id)}
+                          onChange={(e) => toggleBulk(r.id, e.target.checked)}
+                        />
+                      ) : null}
+                    </td>
                     <td className="px-3 py-3 text-slate-700">{fmtDateBR(r.date)}</td>
 
                     <td className="px-3 py-3">
@@ -1709,7 +1810,7 @@ export default function VendasClient() {
 
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-10 text-center">
+                  <td colSpan={12} className="px-4 py-10 text-center">
                     <span className="inline-flex items-center gap-2 text-sm font-medium text-slate-600">
                       <RefreshCw className="h-4 w-4 animate-spin text-slate-400" strokeWidth={2} aria-hidden />
                       Carregando...
