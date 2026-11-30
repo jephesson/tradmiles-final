@@ -6,6 +6,8 @@ import {
   isValidMonthKey,
   parseCategory,
   syncRecurringDespesas,
+  listComissoesComoDespesa,
+  sumComissoesComoDespesaCents,
 } from "@/lib/despesas";
 import type { DespesaStatus } from "@prisma/client";
 
@@ -90,8 +92,20 @@ export async function GET(req: Request) {
     _count: true,
   });
 
-  const totalCents = safeInt(agg._sum.amountCents, 0);
-  const paidCents = safeInt(aggPaid._sum.amountCents, 0);
+  // Pagamentos a cedente sem compra (lançamento manual e indicação) também são despesa do mês.
+  const [comissoesAll, comissoesSum] = await Promise.all([
+    listComissoesComoDespesa(session.team, month),
+    sumComissoesComoDespesaCents(session.team, month),
+  ]);
+  const qNorm = q.toLowerCase();
+  const comissoes = comissoesAll.filter(
+    (r) =>
+      (!where.status || r.status === where.status) &&
+      (!qNorm || `${r.title} ${r.description || ""}`.toLowerCase().includes(qNorm))
+  );
+
+  const totalCents = safeInt(agg._sum.amountCents, 0) + comissoesSum.totalCents;
+  const paidCents = safeInt(aggPaid._sum.amountCents, 0) + comissoesSum.paidCents;
 
   const recorrentes = await prisma.despesaRecorrente.findMany({
     where: { team: session.team },
@@ -104,14 +118,15 @@ export async function GET(req: Request) {
   return NextResponse.json({
     ok: true,
     month,
-    rows,
+    rows: [...rows, ...comissoes],
     recorrentes,
     summary: {
       totalCents,
       paidCents,
       pendingCents: Math.max(0, totalCents - paidCents),
-      count: safeInt(agg._count, 0),
-      paidCount: safeInt(aggPaid._count, 0),
+      count: safeInt(agg._count, 0) + comissoesSum.count,
+      paidCount: safeInt(aggPaid._count, 0) + comissoesSum.paidCount,
+      comissoesCents: comissoesSum.totalCents,
     },
   });
 }

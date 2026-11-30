@@ -32,6 +32,8 @@ type DespesaRow = {
   recurring: RecurringLite;
   createdBy?: UserLite | null;
   createdAt: string;
+  /** "comissao": pagamento a cedente sem compra (vem de Comissões · Cedentes, só leitura aqui). */
+  source?: "comissao";
 };
 
 type RecorrenteRow = {
@@ -46,6 +48,8 @@ type RecorrenteRow = {
 };
 
 type Summary = {
+  /** Parte do total que veio de pagamentos a cedente sem compra. */
+  comissoesCents?: number;
   totalCents: number;
   paidCents: number;
   pendingCents: number;
@@ -308,7 +312,10 @@ export default function DespesasClient() {
         <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-br from-slate-50/60 to-white p-4 shadow-sm">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total do mês</div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{fmtMoney(summary.totalCents)}</div>
-          <div className="mt-1 text-xs text-slate-500">{summary.count} despesa(s)</div>
+          <div className="mt-1 text-xs text-slate-500">
+            {summary.count} despesa(s)
+            {summary.comissoesCents ? ` · inclui ${fmtMoney(summary.comissoesCents)} pagos a cedentes` : ""}
+          </div>
         </div>
         <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-white p-4 shadow-sm">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Pago</div>
@@ -474,13 +481,24 @@ export default function DespesasClient() {
                       </Pill>
                     </td>
                     <td className="px-4 py-3">
-                      {row.recurringId ? (
+                      {row.source === "comissao" ? (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-800">Comissão cedente</span>
+                      ) : row.recurringId ? (
                         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-700">Recorrente</span>
                       ) : (
                         <span className="text-xs text-slate-500">Avulsa</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
+                      {row.source === "comissao" ? (
+                        <a
+                          href="/dashboard/comissoes/cedentes"
+                          className="text-xs font-medium text-amber-800 underline-offset-2 hover:underline"
+                          title="Pagar, cancelar ou mudar em Comissões · Cedentes"
+                        >
+                          Ver em Comissões
+                        </a>
+                      ) : (
                       <div className="flex flex-wrap gap-2">
                         {row.status !== "CANCELED" && (
                           <button
@@ -501,6 +519,7 @@ export default function DespesasClient() {
                           </button>
                         )}
                       </div>
+                      )}
                     </td>
                   </tr>
                 ))

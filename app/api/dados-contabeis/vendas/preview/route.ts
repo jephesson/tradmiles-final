@@ -8,7 +8,7 @@ import {
   recifeDateISO,
 } from "@/lib/balcao-commission";
 import { sumManualPrejuizoCents } from "@/lib/prejuizo-manual";
-import { sumDespesasMonthCents } from "@/lib/despesas";
+import { listComissoesComoDespesa, sumDespesasMonthCents } from "@/lib/despesas";
 import { caixaEntraNoLucro, sumCaixaViasAereasMonthCents } from "@/lib/contabil/caixaViasAereas";
 import { DEFAULT_EMPLOYEE_C1_BPS, weekendC1ExtraCents } from "@/lib/payouts/employeeCommissionRates";
 import { loadValidatedHolidayISOs } from "@/lib/agenda/validatedHolidays";
@@ -499,6 +499,21 @@ export async function GET(req: Request) {
           },
         })
       : [];
+    if (applyLoss) {
+      // Pagamentos a cedente sem compra (lançamento manual e indicação), já somados em expensesTotalCents.
+      for (const c of await listComissoesComoDespesa(team, scopeMonth)) {
+        if (c.status === "CANCELED") continue;
+        expenseRows.push({
+          id: c.id,
+          title: c.title,
+          description: c.description,
+          amountCents: c.amountCents,
+          category: c.category,
+          status: c.status,
+          dueDate: new Date(c.dueDate),
+        });
+      }
+    }
 
     // ✅ caixa Vias Aéreas: fica com a empresa (não é custo real) — soma no lucro a partir de out/2026
     const caixaViasAereasCents =

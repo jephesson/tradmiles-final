@@ -64,7 +64,8 @@ export async function sumDespesasMonthCents(team: string, month: string) {
     _sum: { amountCents: true },
   });
   const n = Number(agg._sum.amountCents || 0);
-  return Number.isFinite(n) ? Math.trunc(n) : 0;
+  const comissoes = await sumComissoesComoDespesaCents(team, month);
+  return (Number.isFinite(n) ? Math.trunc(n) : 0) + comissoes.totalCents;
 }
 
 export async function syncRecurringDespesas(team: string, month: string) {
@@ -75,6 +76,10 @@ export async function syncRecurringDespesas(team: string, month: string) {
   });
 
   for (const template of templates) {
+    // Recorrente vale do mês em que foi cadastrada em diante: não muda meses já fechados.
+    const createdMonth = new Date(template.createdAt.getTime() - 3 * 3600_000).toISOString().slice(0, 7);
+    if (month < createdMonth) continue;
+
     const existing = await prisma.despesa.findFirst({
       where: {
         team,
@@ -99,4 +104,111 @@ export async function syncRecurringDespesas(team: string, month: string) {
       },
     });
   }
+}
+
+/* =========================
+ * Comissões de cedente sem compra (lançamento manual em Comissões · Cedentes e bônus de indicação)
+ * entram como despesa do mês em que foram lançadas (horário de Brasília).
+ * As comissões de compra já estão no custo da compra, então ficam de fora.
+ * ========================= */
+
+export type DespesaComissaoRow = {
+  id: string;
+  source: "comissao";
+  commissionId: string;
+  referenceMonth: string;
+  title: string;
+  description: string | null;
+  amountCents: number;
+  category: DespesaCategoria;
+  status: "PENDING" | "PAID" | "CANCELED";
+  dueDate: string;
+  paidAt: string | null;
+  recurringId: null;
+  recurring: null;
+  createdBy: { id: string; name: string; login: string } | null;
+  createdAt: string;
+};
+
+/** Início do mês em Brasília (UTC−3, sem horário de verão). */
+function monthStartBR(month: string) {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1, 3, 0, 0));
+}
+
+function nextMonthKey(month: string) {
+  const [y, m] = month.split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+function comissaoSemCompraWhere(team: string, month: string) {
+  return {
+    purchaseId: null,
+    cedente: { owner: { team } },
+    generatedAt: { gte: monthStartBR(month), lt: monthStartBR(nextMonthKey(month)) },
+  };
+}
+
+export async function listComissoesComoDespesa(team: string, month: string): Promise<DespesaComissaoRow[]> {
+  if (!isValidMonthKey(month)) return [];
+  const rows = await prisma.cedenteCommission.findMany({
+    where: comissaoSemCompraWhere(team, month),
+    orderBy: { generatedAt: "asc" },
+    select: {
+      id: true,
+      amountCents: true,
+      status: true,
+      note: true,
+      generatedAt: true,
+      paidAt: true,
+      referral: { select: { id: true } },
+      cedente: { select: { nomeCompleto: true, identificador: true } },
+      generatedBy: { select: { id: true, name: true, login: true } },
+    },
+  });
+  return rows.map((r) => {
+    const indicacao = Boolean(r.referral);
+    const quem = `${r.cedente.identificador} · ${r.cedente.nomeCompleto}`;
+    const note = String(r.note || "").trim();
+    return {
+      id: `comissao:${r.id}`,
+      source: "comissao" as const,
+      commissionId: r.id,
+      referenceMonth: month,
+      title: indicacao ? `Bônus de indicação · ${r.cedente.nomeCompleto}` : `Pagamento a cedente · ${r.cedente.nomeCompleto}`,
+      description: note && !indicacao ? `${quem} · ${note}` : indicacao ? note || quem : quem,
+      amountCents: r.amountCents,
+      category: "OPERACIONAL" as DespesaCategoria,
+      status: r.status,
+      dueDate: r.generatedAt.toISOString(),
+      paidAt: r.paidAt ? r.paidAt.toISOString() : null,
+      recurringId: null,
+      recurring: null,
+      createdBy: r.generatedBy,
+      createdAt: r.generatedAt.toISOString(),
+    };
+  });
+}
+
+export async function sumComissoesComoDespesaCents(team: string, month: string) {
+  if (!isValidMonthKey(month)) return { totalCents: 0, paidCents: 0, count: 0, paidCount: 0 };
+  const base = comissaoSemCompraWhere(team, month);
+  const [all, paid] = await Promise.all([
+    prisma.cedenteCommission.aggregate({
+      where: { ...base, status: { not: "CANCELED" } },
+      _sum: { amountCents: true },
+      _count: true,
+    }),
+    prisma.cedenteCommission.aggregate({
+      where: { ...base, status: "PAID" },
+      _sum: { amountCents: true },
+      _count: true,
+    }),
+  ]);
+  return {
+    totalCents: Math.trunc(Number(all._sum.amountCents || 0)),
+    paidCents: Math.trunc(Number(paid._sum.amountCents || 0)),
+    count: all._count,
+    paidCount: paid._count,
+  };
 }
