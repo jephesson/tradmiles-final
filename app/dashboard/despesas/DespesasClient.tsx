@@ -47,6 +47,12 @@ type RecorrenteRow = {
   createdBy?: UserLite | null;
 };
 
+type ComissoesCedentes = {
+  compra: { cents: number; count: number };
+  indicacao: { cents: number; count: number };
+  manual: { cents: number; count: number; paidCents: number; paidCount: number };
+};
+
 type Summary = {
   /** Parte do total que veio de pagamentos a cedente sem compra. */
   comissoesCents?: number;
@@ -117,6 +123,7 @@ export default function DespesasClient() {
   const [month, setMonth] = useState(currentMonthISORecife());
   const [rows, setRows] = useState<DespesaRow[]>([]);
   const [recorrentes, setRecorrentes] = useState<RecorrenteRow[]>([]);
+  const [comissoesCedentes, setComissoesCedentes] = useState<ComissoesCedentes | null>(null);
   const [summary, setSummary] = useState<Summary>({
     totalCents: 0,
     paidCents: 0,
@@ -167,6 +174,7 @@ export default function DespesasClient() {
 
       setRows(j.rows || []);
       setRecorrentes(j.recorrentes || []);
+      setComissoesCedentes(j.comissoesCedentes || null);
       setSummary(
         j.summary || {
           totalCents: 0,
@@ -314,7 +322,7 @@ export default function DespesasClient() {
           <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{fmtMoney(summary.totalCents)}</div>
           <div className="mt-1 text-xs text-slate-500">
             {summary.count} despesa(s)
-            {summary.comissoesCents ? ` · inclui ${fmtMoney(summary.comissoesCents)} pagos a cedentes` : ""}
+            {summary.comissoesCents ? ` · inclui ${fmtMoney(summary.comissoesCents)} lançados à mão a cedentes` : ""}
           </div>
         </div>
         <div className="rounded-2xl border border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-white p-4 shadow-sm">
@@ -327,6 +335,39 @@ export default function DespesasClient() {
           <div className="mt-1 text-2xl font-bold tabular-nums text-amber-800">{fmtMoney(summary.pendingCents)}</div>
         </div>
       </div>
+
+      {comissoesCedentes ? (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="text-sm font-semibold text-slate-900">Comissões a cedentes no mês</div>
+            <a href="/dashboard/comissoes/cedentes" className="text-xs font-medium text-slate-500 hover:text-slate-900 hover:underline">
+              Abrir Comissões · Cedentes
+            </a>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">Lançadas à mão</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-amber-900">{fmtMoney(comissoesCedentes.manual.cents)}</div>
+              <div className="mt-1 text-xs text-amber-800">
+                {comissoesCedentes.manual.count} lançamento(s) · {fmtMoney(comissoesCedentes.manual.paidCents)} já pago
+              </div>
+              <div className="mt-1 text-[11px] font-semibold text-amber-900">Soma nas despesas</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Pagas de compras</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">{fmtMoney(comissoesCedentes.compra.cents)}</div>
+              <div className="mt-1 text-xs text-slate-600">{comissoesCedentes.compra.count} paga(s) no mês</div>
+              <div className="mt-1 text-[11px] text-slate-500">Já está no custo da compra: não soma</div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">Bônus de indicação</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">{fmtMoney(comissoesCedentes.indicacao.cents)}</div>
+              <div className="mt-1 text-xs text-slate-600">{comissoesCedentes.indicacao.count} pago(s) no mês</div>
+              <div className="mt-1 text-[11px] text-slate-500">Não soma nas despesas</div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap gap-2">

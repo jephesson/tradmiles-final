@@ -8,6 +8,7 @@ import {
   syncRecurringDespesas,
   listComissoesComoDespesa,
   sumComissoesComoDespesaCents,
+  resumoComissoesCedentesMes,
 } from "@/lib/despesas";
 import type { DespesaStatus } from "@prisma/client";
 
@@ -92,10 +93,11 @@ export async function GET(req: Request) {
     _count: true,
   });
 
-  // Pagamentos a cedente sem compra (lançamento manual e indicação) também são despesa do mês.
-  const [comissoesAll, comissoesSum] = await Promise.all([
+  // Pagamentos a cedente sem compra (lançamento manual) também são despesa do mês.
+  const [comissoesAll, comissoesSum, comissoesCedentes] = await Promise.all([
     listComissoesComoDespesa(session.team, month),
     sumComissoesComoDespesaCents(session.team, month),
+    resumoComissoesCedentesMes(session.team, month),
   ]);
   const qNorm = q.toLowerCase();
   const comissoes = comissoesAll.filter(
@@ -119,6 +121,7 @@ export async function GET(req: Request) {
     ok: true,
     month,
     rows: [...rows, ...comissoes],
+    comissoesCedentes,
     recorrentes,
     summary: {
       totalCents,

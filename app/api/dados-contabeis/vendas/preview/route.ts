@@ -500,7 +500,7 @@ export async function GET(req: Request) {
         })
       : [];
     if (applyLoss) {
-      // Pagamentos a cedente sem compra (lançamento manual e indicação), já somados em expensesTotalCents.
+      // Pagamentos a cedente sem compra (lançamento manual), já somados em expensesTotalCents.
       for (const c of await listComissoesComoDespesa(team, scopeMonth)) {
         if (c.status === "CANCELED") continue;
         expenseRows.push({

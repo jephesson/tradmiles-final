@@ -107,9 +107,9 @@ export async function syncRecurringDespesas(team: string, month: string) {
 }
 
 /* =========================
- * Comissões de cedente sem compra (lançamento manual em Comissões · Cedentes e bônus de indicação)
- * entram como despesa do mês em que foram lançadas (horário de Brasília).
- * As comissões de compra já estão no custo da compra, então ficam de fora.
+ * Pagamentos a cedente lançados à mão (botão "Adicionar pagamento" em Comissões · Cedentes)
+ * entram como despesa do mês em que foram lançados (horário de Brasília).
+ * Ficam de fora as comissões de compra (já estão no custo da compra) e os bônus de indicação.
  * ========================= */
 
 export type DespesaComissaoRow = {
@@ -144,6 +144,7 @@ function nextMonthKey(month: string) {
 function comissaoSemCompraWhere(team: string, month: string) {
   return {
     purchaseId: null,
+    referral: { is: null },
     cedente: { owner: { team } },
     generatedAt: { gte: monthStartBR(month), lt: monthStartBR(nextMonthKey(month)) },
   };
@@ -161,13 +162,11 @@ export async function listComissoesComoDespesa(team: string, month: string): Pro
       note: true,
       generatedAt: true,
       paidAt: true,
-      referral: { select: { id: true } },
       cedente: { select: { nomeCompleto: true, identificador: true } },
       generatedBy: { select: { id: true, name: true, login: true } },
     },
   });
   return rows.map((r) => {
-    const indicacao = Boolean(r.referral);
     const quem = `${r.cedente.identificador} · ${r.cedente.nomeCompleto}`;
     const note = String(r.note || "").trim();
     return {
@@ -175,8 +174,8 @@ export async function listComissoesComoDespesa(team: string, month: string): Pro
       source: "comissao" as const,
       commissionId: r.id,
       referenceMonth: month,
-      title: indicacao ? `Bônus de indicação · ${r.cedente.nomeCompleto}` : `Pagamento a cedente · ${r.cedente.nomeCompleto}`,
-      description: note && !indicacao ? `${quem} · ${note}` : indicacao ? note || quem : quem,
+      title: `Pagamento a cedente · ${r.cedente.nomeCompleto}`,
+      description: note ? `${quem} · ${note}` : quem,
       amountCents: r.amountCents,
       category: "OPERACIONAL" as DespesaCategoria,
       status: r.status,
@@ -210,5 +209,43 @@ export async function sumComissoesComoDespesaCents(team: string, month: string) 
     paidCents: Math.trunc(Number(paid._sum.amountCents || 0)),
     count: all._count,
     paidCount: paid._count,
+  };
+}
+
+export type ComissoesCedentesMes = {
+  /** Pagas no mês, geradas pela compra de pontos (já estão no custo da compra; não somam). */
+  compra: { cents: number; count: number };
+  /** Bônus de indicação pagos no mês (não somam nas despesas). */
+  indicacao: { cents: number; count: number };
+  /** Lançadas à mão no mês (somam nas despesas). */
+  manual: { cents: number; count: number; paidCents: number; paidCount: number };
+};
+
+/** Quadro de comissões a cedentes do mês, para a tela de Despesas. */
+export async function resumoComissoesCedentesMes(team: string, month: string): Promise<ComissoesCedentesMes> {
+  const empty = { cents: 0, count: 0 };
+  if (!isValidMonthKey(month)) return { compra: empty, indicacao: empty, manual: { ...empty, paidCents: 0, paidCount: 0 } };
+  const paidInMonth = {
+    status: "PAID" as const,
+    cedente: { owner: { team } },
+    paidAt: { gte: monthStartBR(month), lt: monthStartBR(nextMonthKey(month)) },
+  };
+  const [compra, indicacao, manual] = await Promise.all([
+    prisma.cedenteCommission.aggregate({
+      where: { ...paidInMonth, purchaseId: { not: null } },
+      _sum: { amountCents: true },
+      _count: true,
+    }),
+    prisma.cedenteCommission.aggregate({
+      where: { ...paidInMonth, referral: { isNot: null } },
+      _sum: { amountCents: true },
+      _count: true,
+    }),
+    sumComissoesComoDespesaCents(team, month),
+  ]);
+  return {
+    compra: { cents: Math.trunc(Number(compra._sum.amountCents || 0)), count: compra._count },
+    indicacao: { cents: Math.trunc(Number(indicacao._sum.amountCents || 0)), count: indicacao._count },
+    manual: { cents: manual.totalCents, count: manual.count, paidCents: manual.paidCents, paidCount: manual.paidCount },
   };
 }
