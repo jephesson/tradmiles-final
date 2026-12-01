@@ -4,11 +4,16 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  ArrowRight,
+  ArrowRightLeft,
   CheckCircle2,
+  ChevronDown,
+  Coins,
+  Pencil,
+  Repeat,
+  ShoppingCart,
   Loader2,
-  Package,
   Plus,
-  Receipt,
   RotateCcw,
   Save,
   Search,
@@ -362,13 +367,8 @@ const CONTROL_INPUT_MONO = cn(CONTROL_INPUT, "font-mono tabular-nums");
 /** Mesmo visual de CONTROL_INPUT_MONO, porém sem w-full (para usar em flex sem esmagar o vizinho). */
 const CONTROL_INPUT_MONO_FLEX =
   "min-w-[7.5rem] flex-1 basis-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-mono tabular-nums text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-slate-300 focus:ring-2 focus:ring-slate-900/10";
-/** Select compacto (% / +Pts) — CONTROL_SELECT inclui w-full e quebra layout em flex quando cn não faz merge. */
-const BONUS_MODE_SELECT_CLASS =
-  "w-[6.25rem] shrink-0 self-stretch rounded-xl border border-slate-200 bg-white px-2 py-2.5 text-sm font-medium text-slate-900 shadow-sm outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-900/10";
 const CONTROL_SELECT =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 shadow-sm outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-900/10";
-const CONTROL_SELECT_SM =
-  "w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-sm font-medium text-slate-900 shadow-sm outline-none transition focus:border-slate-300 focus:ring-2 focus:ring-slate-900/10";
 const BTN_PRIMARY =
   "inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:pointer-events-none disabled:opacity-50";
 const BTN_SECONDARY =
@@ -1167,41 +1167,8 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
     scheduleAutosave(merged);
   }
 
-  const clubItems = useMemo(() => {
-    if (!draft) return [];
-    const arr = Array.isArray(draft.items) ? draft.items : [];
-    return arr.filter((i) => i.type === "CLUB");
-  }, [draft]);
-
-  const otherItems = useMemo(() => {
-    if (!draft) return [];
-    const arr = Array.isArray(draft.items) ? draft.items : [];
-    return arr.filter((i) => i.type !== "CLUB" && !isAutoRemainingItem(i));
-  }, [draft]);
-
   function makeKey(it: PurchaseItem, idx: number) {
     return it.id || `idx_${idx}`;
-  }
-
-  function addTransferItem() {
-    if (!draft) return;
-
-    const nextItem: PurchaseItem = {
-      type: "TRANSFER",
-      title: "Transferência",
-      details: "",
-      programFrom: "LIVELO",
-      programTo: "SMILES",
-      pointsBase: 0,
-      bonusMode: "PERCENT",
-      bonusValue: 0,
-      pointsFinal: 0,
-      transferMode: "FULL_POINTS",
-      pointsDebitedFromOrigin: 0,
-      amountCents: 0,
-    };
-
-    updateDraft({ items: [...(draft.items ?? []), nextItem] });
   }
 
   function liveloMetaDefaults(): Partial<ClubMeta> {
@@ -1641,65 +1608,316 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [computedExpected, expectedAuto, itemsLocked]);
 
-  return (
-    <div className="mx-auto max-w-[1800px] space-y-5 p-4 pb-10 sm:p-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 space-y-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 shadow-sm">
-            <Receipt className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} aria-hidden />
-            Gestão de pontos
+  // ===== UI: estados só de tela
+  const [fixosOpen, setFixosOpen] = useState(false);
+  const [showAllBalances, setShowAllBalances] = useState(false);
+
+  function addItem(type: PurchaseItemType) {
+    if (!draft) return;
+    if (type === "CLUB") return addClub();
+    const cia = (draft.ciaProgram || "LATAM") as LoyaltyProgram;
+    const base: PurchaseItem = {
+      type,
+      title:
+        type === "TRANSFER"
+          ? "Transferência"
+          : type === "POINTS_BUY"
+            ? "Compra de pontos"
+            : type === "ADJUSTMENT"
+              ? "Ajuste"
+              : "Custo extra",
+      details: "",
+      programFrom: type === "TRANSFER" ? "LIVELO" : null,
+      programTo: type === "EXTRA_COST" ? null : cia,
+      pointsBase: 0,
+      bonusMode: type === "TRANSFER" || type === "POINTS_BUY" ? "PERCENT" : "",
+      bonusValue: 0,
+      pointsFinal: 0,
+      transferMode: type === "TRANSFER" ? "FULL_POINTS" : null,
+      pointsDebitedFromOrigin: 0,
+      amountCents: 0,
+    };
+    updateDraft({ items: [...(draft.items ?? []), base] });
+  }
+
+  const balanceRows = cedenteSel
+    ? ([
+        ["LATAM", "LATAM", cedenteSel.pontosLatam, draft?.expectedLatamPoints ?? null],
+        ["SMILES", "Smiles", cedenteSel.pontosSmiles, draft?.expectedSmilesPoints ?? null],
+        ["LIVELO", "Livelo", cedenteSel.pontosLivelo, draft?.expectedLiveloPoints ?? null],
+        ["ESFERA", "Esfera", cedenteSel.pontosEsfera, draft?.expectedEsferaPoints ?? null],
+        ["IBERIA", "Iberia", cedenteSel.pontosIberia, draft?.expectedIberiaPoints ?? null],
+      ] as Array<[LoyaltyProgram, string, number, number | null]>)
+    : [];
+  const expectedKey: Record<LoyaltyProgram, keyof PurchaseDraft> = {
+    LATAM: "expectedLatamPoints",
+    SMILES: "expectedSmilesPoints",
+    LIVELO: "expectedLiveloPoints",
+    ESFERA: "expectedEsferaPoints",
+    IBERIA: "expectedIberiaPoints",
+  };
+
+  const allItems = draft?.items ?? [];
+  const visibleItemCount = allItems.filter((it) => !isAutoRemainingItem(it)).length;
+  const ptsMil = draft ? Math.max(0, pointsForMilheiro(draft)) : 0;
+  const metaBelow = (totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0);
+  const checklist = draft
+    ? [
+        { ok: Boolean(cedenteSel), label: "Cedente escolhido" },
+        { ok: visibleItemCount > 0, label: "Pelo menos um item" },
+        { ok: Boolean(draft.ciaProgram), label: "Companhia do milheiro" },
+        { ok: ptsMil > 0, label: "Pontos na companhia" },
+        { ok: !metaBelow, label: "Meta acima do milheiro" },
+        {
+          ok: balanceRows.every(([, , , v]) => (v ?? 0) >= 0),
+          label: "Nenhum saldo negativo",
+        },
+      ]
+    : [];
+
+  function renderClub(it: PurchaseItem, realIdx: number) {
+    const bonusFromItem = (it.bonusMode === "TOTAL" ? clampInt(it.bonusValue || 0) : 0) || 0;
+    const parsedMeta = safeJsonParse<ClubMeta>(it.details);
+    const meta: ClubMeta = parsedMeta
+      ? { ...parsedMeta, bonusPoints: Math.max(0, clampInt(parsedMeta.bonusPoints ?? bonusFromItem)) }
+      : {
+          program: (it.programTo || "LIVELO") as LoyaltyProgram,
+          tierK: Math.max(1, Math.round((it.pointsFinal || 0) / 1000) || 10) || 10,
+          priceCents: it.amountCents || 0,
+          renewalDay: defaultClubRenewalDay((it.programTo || "LIVELO") as LoyaltyProgram),
+          startDateISO: isoToday(),
+          bonusPoints: Math.max(0, bonusFromItem),
+        };
+    const set = (next: ClubMeta, extra: Partial<PurchaseItem> = {}) =>
+      updateItem(realIdx, { details: JSON.stringify(next), ...extra });
+
+    return (
+      <div key={makeKey(it, realIdx)} className="rounded-2xl border border-violet-200/80 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+              <Repeat className="h-4 w-4" aria-hidden />
+            </span>
+            <div>
+              <div className="text-sm font-semibold text-slate-900">
+                Clube {PROGRAM_LABEL[meta.program]} {meta.tierK}k
+              </div>
+              <div className="text-xs text-slate-500">
+                {fmtMoneyBR(meta.priceCents || 0)} ·{" "}
+                <b className="text-slate-700">{Math.max(0, clampInt(it.pointsFinal || 0)).toLocaleString("pt-BR")} pts</b>{" "}
+                na {PROGRAM_LABEL[meta.program]}
+              </div>
+            </div>
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-              {draft ? `Compra ${draft.numero}` : "Nova compra"}
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
-              Crie a compra em rascunho com autosave. Os saldos do cedente só mudam ao{" "}
-              <span className="font-semibold text-slate-800">liberar</span>.
-            </p>
-            {alertPrefillNote ? (
-              <div className="mt-3 max-w-2xl rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                {alertPrefillNote}
+          <button
+            type="button"
+            onClick={() => removeItemByIndex(realIdx)}
+            disabled={itemsLocked}
+            className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+            title="Remover"
+            aria-label="Remover clube"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>Programa</label>
+            <select
+              value={meta.program}
+              disabled={itemsLocked}
+              onChange={(e) => {
+                const program = e.target.value as LoyaltyProgram;
+                const liveloPatch = program === "LIVELO" ? liveloMetaDefaults() : {};
+                const next: ClubMeta = { ...meta, program, renewalDay: defaultClubRenewalDay(program), ...liveloPatch };
+                set(next, {
+                  programTo: next.program,
+                  ...(program === "LIVELO" && liveloClubSub
+                    ? {
+                        bonusMode: "TOTAL" as const,
+                        bonusValue: Math.max(0, clampInt(next.bonusPoints || 0)),
+                        pointsBase: (next.tierK || 10) * 1000,
+                      }
+                    : {}),
+                });
+              }}
+              className={CONTROL_SELECT}
+            >
+              <option value="LIVELO">Livelo</option>
+              <option value="SMILES">Smiles</option>
+              <option value="LATAM">LATAM</option>
+              <option value="ESFERA">Esfera</option>
+              <option value="IBERIA">Iberia</option>
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>Plano</label>
+            <select
+              value={meta.tierK}
+              disabled={itemsLocked}
+              onChange={(e) => {
+                const next: ClubMeta = { ...meta, tierK: clampInt(e.target.value) };
+                set(next, { pointsBase: next.tierK * 1000, pointsFinal: next.tierK * 1000 });
+              }}
+              className={CONTROL_SELECT}
+            >
+              {CLUB_TIERS.map((k) => (
+                <option key={k} value={k}>
+                  {k} mil pts/mês
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>Valor pago (R$)</label>
+            <input
+              type="number"
+              value={(meta.priceCents || 0) / 100}
+              disabled={itemsLocked}
+              onChange={(e) => {
+                const cents = roundCents(Number(e.target.value || 0) * 100);
+                set({ ...meta, priceCents: cents }, { amountCents: cents });
+              }}
+              className={CONTROL_INPUT_MONO}
+            />
+          </div>
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>Bônus do clube (pts)</label>
+            <input
+              type="number"
+              min={0}
+              value={Math.max(0, clampInt(meta.bonusPoints || 0))}
+              disabled={itemsLocked}
+              onChange={(e) => {
+                const bonusPoints = Math.max(0, clampInt(e.target.value || 0));
+                const next: ClubMeta = { ...meta, bonusPoints };
+                set(next, {
+                  bonusMode: "TOTAL",
+                  bonusValue: bonusPoints,
+                  pointsFinal: calcItemPointsFinal({
+                    ...it,
+                    pointsBase: next.tierK * 1000,
+                    bonusMode: "TOTAL",
+                    bonusValue: bonusPoints,
+                  }),
+                });
+              }}
+              className={CONTROL_INPUT_MONO}
+            />
+          </div>
+        </div>
+
+        <details className="mt-3 group">
+          <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
+            Renovação e assinatura
+          </summary>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-1">
+              <label className={FIELD_LABEL}>Renova no dia</label>
+              <input
+                type="number"
+                value={meta.renewalDay}
+                disabled={itemsLocked}
+                onChange={(e) => set({ ...meta, renewalDay: clampDay(e.target.value) })}
+                className={CONTROL_INPUT_MONO}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className={FIELD_LABEL}>Assinado em</label>
+              <input
+                type="date"
+                value={meta.startDateISO}
+                disabled={itemsLocked}
+                onChange={(e) => set({ ...meta, startDateISO: e.target.value || isoToday() })}
+                className={CONTROL_INPUT}
+              />
+            </div>
+            {meta.program === "LIVELO" ? (
+              <div className="space-y-1">
+                <label className={FIELD_LABEL}>Ciclo Livelo</label>
+                {(() => {
+                  const cycle = computeLiveloCycleMonth(meta.startDateISO);
+                  return (
+                    <span
+                      className={cn(
+                        "inline-flex rounded-full border px-2 py-1 text-xs font-medium",
+                        liveloCycleBadgeClass(cycle.month)
+                      )}
+                    >
+                      {cycle.label}
+                    </span>
+                  );
+                })()}
+              </div>
+            ) : null}
+            {meta.program === "LIVELO" ? (
+              <div className="space-y-1">
+                <label className={FIELD_LABEL}>Renovado neste ciclo</label>
+                {meta.clubSubscriptionId ? (
+                  <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(meta.renewedThisCycle)}
+                      disabled={itemsLocked || clubRenewSavingId === meta.clubSubscriptionId}
+                      onChange={(e) => void toggleClubRenewed(meta.clubSubscriptionId!, e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300"
+                    />
+                    {meta.renewedThisCycle ? "Sim" : "Não"}
+                  </label>
+                ) : (
+                  <span className="text-xs text-amber-700">Disponível depois de liberar</span>
+                )}
               </div>
             ) : null}
           </div>
+        </details>
+      </div>
+    );
+  }
 
-          {draft && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 shadow-sm">
-                <span className="text-slate-500">Compra</span>
-                <span className="font-mono text-slate-900">{draft.numero}</span>
-              </span>
+  return (
+    <div className="mx-auto max-w-[1600px] space-y-5 p-4 pb-24 sm:p-6 xl:pb-10">
+      {/* Cabeçalho */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Gestão de pontos · Compra</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              {draft ? `Compra ${draft.numero}` : "Nova compra"}
+            </h1>
+            {draft ? (
               <span
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium",
-                  draft.status === "CLOSED"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : "border-slate-200 bg-slate-50 text-slate-700"
+                  "rounded-full px-2.5 py-1 text-xs font-semibold",
+                  draft.finalizedAt
+                    ? "bg-slate-200 text-slate-700"
+                    : draft.status === "CLOSED"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
                 )}
               >
-                Status{" "}
-                <span className="font-mono">
-                  {draft.status === "CLOSED" ? "LIBERADA" : draft.status}
-                </span>
-                {draft.status === "CLOSED" && !draft.finalizedAt ? (
-                  <span className="font-normal">· pode adicionar itens</span>
-                ) : null}
+                {draft.finalizedAt ? "Finalizada" : draft.status === "CLOSED" ? "Liberada" : "Rascunho"}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 shadow-sm">
-                {saving ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" aria-hidden />
-                    Salvando…
-                  </>
-                ) : (
-                  "Autosave ativo"
-                )}
+            ) : null}
+            {draft ? (
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                {saving ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <CheckCircle2 className="h-3 w-3 text-emerald-600" aria-hidden />}
+                {saving ? "Salvando…" : "Salvo"}
               </span>
+            ) : null}
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            {draft
+              ? "Lance o que entrou na conta do cedente. Os saldos só mudam quando você libera."
+              : "Escolha o cedente para abrir a compra."}
+          </p>
+          {alertPrefillNote ? (
+            <div className="mt-2 max-w-2xl rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+              {alertPrefillNote}
             </div>
-          )}
+          ) : null}
         </div>
-
         {draft && (
           <DraftActions
             draft={draft}
@@ -1714,105 +1932,21 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
       </div>
 
       {error && (
-        <div
-          className="flex gap-3 rounded-2xl border border-rose-200/90 bg-rose-50/90 p-4 text-sm text-rose-800 shadow-sm"
-          role="alert"
-        >
+        <div className="flex gap-3 rounded-2xl border border-rose-200/90 bg-rose-50/90 p-4 text-sm text-rose-800 shadow-sm" role="alert">
           <AlertCircle className="h-5 w-5 shrink-0 text-rose-500" strokeWidth={2} aria-hidden />
           <p className="min-w-0 leading-relaxed">{error}</p>
         </div>
       )}
 
       {isReleased && !isFinalized ? (
-        <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/80 p-4 text-sm text-emerald-950">
-          <p className="font-semibold">Esta compra já foi liberada</p>
-          <p className="mt-1 text-xs leading-relaxed text-emerald-900/90">
-            Adicione transferências, clubes ou compras de pontos neste mesmo ID. O milheiro
-            recalcula com todos os itens da compra e o saldo do cedente acompanha os novos
-            pontos.
-          </p>
+        <div className="rounded-2xl border border-emerald-200/90 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-950">
+          <b>Compra liberada.</b> Novos itens entram neste mesmo ID; o milheiro recalcula com tudo e o saldo do cedente
+          acompanha.
         </div>
       ) : null}
 
-      {draft ? (
-        <nav
-          aria-label="Etapas da compra"
-          className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm"
-        >
-          {[
-            { n: 1, label: "Cedente", done: true },
-            { n: 2, label: "Configuração", done: true },
-            { n: 3, label: `Clubes${clubItems.length ? ` (${clubItems.length})` : ""}`, done: clubItems.length > 0 },
-            { n: 4, label: `Itens${otherItems.length ? ` (${otherItems.length})` : ""}`, done: otherItems.length > 0 },
-            { n: 5, label: draft.ciaProgram ? `Saldo · ${draft.ciaProgram}` : "Saldo e CIA", done: Boolean(draft.ciaProgram) },
-          ].map((st) => (
-            <a
-              key={st.n}
-              href={`#etapa-${st.n}`}
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-            >
-              {st.done ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
-              ) : (
-                <span className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 text-[10px] font-bold text-slate-500">
-                  {st.n}
-                </span>
-              )}
-              {st.label}
-            </a>
-          ))}
-        </nav>
-      ) : null}
-
-      <div className={cn("grid gap-5", draft && "xl:grid-cols-[minmax(0,1fr)_360px]")}>
-      <div className="min-w-0 space-y-5">
-      <StepSection
-        step={1}
-        title="Cedente"
-        hint={draft ? undefined : "Busque por nome, CPF ou identificador. Depois gere o rascunho com ID único."}
-      >
-        {draft && cedenteSel ? (
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <UserRound className="h-4 w-4 text-slate-400" aria-hidden />
-                <span className="font-semibold text-slate-900">{cedenteSel.nomeCompleto}</span>
-                <span
-                  className={cn(
-                    "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                    scoreBadgeClass(cedenteSel.scoreMedia)
-                  )}
-                >
-                  Score {fmtScore(cedenteSel.scoreMedia)}/10
-                </span>
-              </div>
-              <div className="mt-0.5 text-xs text-slate-500">
-                CPF {cedenteSel.cpf} · {cedenteSel.identificador}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ["LATAM", cedenteSel.pontosLatam],
-                  ["Smiles", cedenteSel.pontosSmiles],
-                  ["Livelo", cedenteSel.pontosLivelo],
-                  ["Esfera", cedenteSel.pontosEsfera],
-                  ["Iberia", cedenteSel.pontosIberia],
-                ] as const
-              ).map(([label, pts]) => (
-                <span
-                  key={label}
-                  className={cn(
-                    "rounded-lg border px-2 py-1 text-xs tabular-nums",
-                    pts > 0 ? "border-slate-200 bg-slate-50 text-slate-800" : "border-slate-100 text-slate-400"
-                  )}
-                >
-                  <span className="font-medium">{label}</span> {pts.toLocaleString("pt-BR")}
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : (
+      {!draft ? (
+        <StepSection step={1} title="Cedente" hint="Busque por nome, CPF ou identificador e gere a compra.">
         <div className="grid gap-5 md:grid-cols-2">
           <div className="space-y-2">
             <label className={FIELD_LABEL}>Buscar cedente</label>
@@ -1934,702 +2068,207 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
             </div>
           </div>
         </div>
-        )}
-      </StepSection>
 
-      {draft && (
-        <StepSection
-          step={2}
-          title="Configuração"
-          hint="Taxa do cedente, markup e caixa Vias Aéreas. A CIA do milheiro fica na etapa 5."
-        >
-          <div className="space-y-4">
-              <div className="grid gap-3">
-                <div className="space-y-1.5">
-                  <label className={FIELD_LABEL}>Observação</label>
-                  <input
-                    value={draft.note || ""}
-                    disabled={itemsLocked}
-                    onChange={(e) => updateDraft({ note: e.target.value })}
-                    className={CONTROL_INPUT}
-                    placeholder="Opcional"
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="space-y-1.5">
-                  <label className={FIELD_LABEL}>Taxa cedente (R$)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draft.cedentePayCents / 100}
-                    disabled={itemsLocked}
-                    onChange={(e) =>
-                      updateDraft({
-                        cedentePayCents: Math.max(
-                          0,
-                          roundCents(Number(e.target.value || 0) * 100)
-                        ),
-                      })
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "-" || e.key === "e" || e.key === "E") e.preventDefault();
-                    }}
-                    className={CONTROL_INPUT_MONO}
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    Padrão R$ {(DEFAULT_CEDENTE_PAY_CENTS / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}. Pode editar; não fica negativo.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className={FIELD_LABEL}>Markup meta (R$/milheiro)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draft.targetMarkupCents / 100}
-                    disabled={itemsLocked}
-                    onChange={(e) =>
-                      updateDraft({
-                        targetMarkupCents: Math.max(
-                          0,
-                          roundCents(Number(e.target.value || 0) * 100)
-                        ),
-                      })
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "-" || e.key === "e" || e.key === "E") e.preventDefault();
-                    }}
-                    className={CONTROL_INPUT_MONO}
-                    placeholder="2,00"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    Padrão R$ {(DEFAULT_TARGET_MARKUP_CENTS / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} a mais no milheiro. Pode editar; não fica negativo.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className={FIELD_LABEL}>Caixa Vias Aéreas (R$)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draft.caixaViasAereasCents / 100}
-                    disabled={itemsLocked}
-                    onChange={(e) =>
-                      updateDraft({
-                        caixaViasAereasCents: Math.max(
-                          0,
-                          roundCents(Number(e.target.value || 0) * 100)
-                        ),
-                      })
-                    }
-                    onKeyDown={(e) => {
-                      if (e.key === "-" || e.key === "e" || e.key === "E") e.preventDefault();
-                    }}
-                    className={CONTROL_INPUT_MONO}
-                    placeholder="100,00"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    Padrão R$ {(DEFAULT_CAIXA_VIAS_AEREAS_CENTS / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}. Soma no custo total e no milheiro. Pode editar; não fica negativo.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className={FIELD_LABEL}>Comissão vendedor</label>
-                  <div className="flex h-[42px] items-center rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 font-mono text-sm font-semibold tabular-nums text-slate-900">
-                    {(draft.vendorCommissionBps / 100).toLocaleString("pt-BR", {
-                      minimumFractionDigits: 0,
-                      maximumFractionDigits: 2,
-                    })}
-                    %
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Padrão global, em{" "}
-                    <a href="/dashboard/configuracoes" className="font-medium text-indigo-700 hover:underline">
-                      Configurações
-                    </a>
-                    .
-                  </p>
-                </div>
-              </div>
-          </div>
         </StepSection>
-      )}
+      ) : (
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-5">
+            {/* Cedente */}
+            {cedenteSel ? (
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                    <UserRound className="h-5 w-5" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-semibold text-slate-900">{cedenteSel.nomeCompleto}</span>
+                      <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", scoreBadgeClass(cedenteSel.scoreMedia))}>
+                        Score {fmtScore(cedenteSel.scoreMedia)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {cedenteSel.identificador} · CPF {cedenteSel.cpf}
+                    </div>
+                  </div>
+                </div>
+                <div className="text-xs text-slate-500">
+                  Saldos hoje:{" "}
+                  {balanceRows
+                    .filter(([, , cur]) => cur > 0)
+                    .map(([, label, cur]) => `${label} ${cur.toLocaleString("pt-BR")}`)
+                    .join(" · ") || "zerados"}
+                </div>
+              </div>
+            ) : null}
 
-      {draft && (
-        <StepSection
-          step={3}
-          title="Clubes (assinaturas)"
-          hint="Itens CLUB entram no custo; bônus em milhas soma ao total do item. Para Livelo, o bônus mensal é puxado do cadastro do clube do cedente."
-          action={
-            <button type="button" onClick={addClub} disabled={itemsLocked} className={BTN_PRIMARY}>
-              <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
-              Adicionar clube
-            </button>
-          }
-        >
-          {clubItems.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center text-sm text-slate-600">
-              Nenhum clube nesta compra.
-            </div>
-          )}
+            {/* 1. O que entrou na conta */}
+            <StepSection
+              step={1}
+              title="O que entrou na conta"
+              hint="Cada transferência, compra de pontos, clube ou custo desta compra."
+            >
+              <div className="space-y-3">
+                {allItems.map((it, realIdx) => {
+                  if (isAutoRemainingItem(it)) return null;
+                  if (it.type === "CLUB") return renderClub(it, realIdx);
+                  const key = makeKey(it, realIdx);
+                  return (
+                    <ItemCard
+                      key={key}
+                      it={it}
+                      realIdx={realIdx}
+                      allowManual={!!itemsAllowManualFinal[key]}
+                      locked={itemsLocked}
+                      onUpdateItem={updateItem}
+                      onRemoveItem={removeItemByIndex}
+                      onToggleAllowManual={(v) => setItemsAllowManualFinal((s) => ({ ...s, [key]: v }))}
+                    />
+                  );
+                })}
 
-          {clubItems.length > 0 && (
-            <div className="overflow-auto rounded-xl border border-slate-200/80 bg-white shadow-sm">
-              {liveloClubLoading ? (
-                <p className="mb-3 text-xs text-slate-500">Carregando dados do clube Livelo do cedente…</p>
-              ) : liveloClubSub ? (
-                <p className="mb-3 text-xs text-slate-500">
-                  Clube Livelo cadastrado: bônus mensal de{" "}
-                  <span className="font-mono font-medium text-slate-700">
-                    {Math.max(0, clampInt(liveloClubSub.monthlyBonusPoints)).toLocaleString("pt-BR")} pts
-                  </span>{" "}
-                  será sugerido ao adicionar ou selecionar Livelo.
-                </p>
+                {visibleItemCount === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-4 py-6 text-center text-sm text-slate-600">
+                    Nada lançado ainda. Comece pelo que entrou na conta:
+                  </div>
+                ) : null}
+
+                {!itemsLocked ? (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {(
+                      [
+                        ["TRANSFER", "Transferência", "Livelo/Esfera → cia", ArrowRightLeft],
+                        ["POINTS_BUY", "Compra de pontos", "Pontos comprados", ShoppingCart],
+                        ["CLUB", "Clube", "Assinatura mensal", Repeat],
+                        ["EXTRA_COST", "Custo extra", "Taxa, frete…", Coins],
+                      ] as const
+                    ).map(([type, label, hint, Icon]) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => addItem(type)}
+                        className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                          <Icon className="h-4 w-4" aria-hidden />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-1 text-sm font-semibold text-slate-900">
+                            <Plus className="h-3.5 w-3.5" aria-hidden /> {label}
+                          </span>
+                          <span className="block text-[11px] text-slate-500">{hint}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                {liveloClubSub && !itemsLocked ? (
+                  <p className="text-xs text-slate-500">
+                    Clube Livelo do cedente: bônus de{" "}
+                    {Math.max(0, clampInt(liveloClubSub.monthlyBonusPoints)).toLocaleString("pt-BR")} pts/mês, sugerido ao
+                    adicionar um clube Livelo.
+                  </p>
+                ) : liveloClubLoading ? (
+                  <p className="text-xs text-slate-500">Carregando clube Livelo do cedente…</p>
+                ) : null}
+              </div>
+            </StepSection>
+
+            {/* 2. Companhia e milheiro */}
+            <StepSection
+              step={2}
+              title="Companhia e milheiro"
+              hint="Em qual companhia as milhas serão vendidas. O milheiro é o custo total dividido pelos pontos dela."
+            >
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label className={FIELD_LABEL}>Companhia</label>
+                  <select
+                    value={draft.ciaProgram || ""}
+                    disabled={!!isReleased}
+                    onChange={(e) => updateDraft({ ciaProgram: (e.target.value || null) as LoyaltyProgram | null })}
+                    className={CONTROL_SELECT}
+                  >
+                    <option value="">Selecione…</option>
+                    <option value="LATAM">LATAM</option>
+                    <option value="SMILES">Smiles</option>
+                    <option value="IBERIA">Iberia</option>
+                  </select>
+                  <p className="text-[11px] text-slate-500">Escolhida sozinha pelo destino dos itens.</p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
+                  <div className={FIELD_LABEL}>Pontos para vender</div>
+                  <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">{ptsMil.toLocaleString("pt-BR")}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
+                  <div className={FIELD_LABEL}>Milheiro de compra</div>
+                  <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
+                    {fmtMoneyBR(totals?.costPerKiloCents || 0)}
+                  </div>
+                </div>
+              </div>
+
+              {activeContextLoading && draft.ciaProgram ? (
+                <div className="mt-3 flex items-center gap-2 text-sm text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  Verificando compra ativa…
+                </div>
               ) : null}
 
-              <table className="min-w-[1100px] w-full text-sm">
-                <thead className={TABLE_HEAD}>
-                  <tr>
-                    <th className="p-3">Programa</th>
-                    <th className="p-3">Tipo</th>
-                    <th className="p-3">Valor (R$)</th>
-                    <th className="p-3">Renova (dia)</th>
-                    <th className="p-3">Data assinatura</th>
-                    <th className="p-3">Ciclo</th>
-                    <th className="p-3">Base pts/mês</th>
-                    <th className="p-3">Bônus (milhas)</th>
-                    <th className="p-3">Total pts/mês</th>
-                    <th className="p-3">Renovado</th>
-                    <th className="p-3 w-24" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {(draft.items ?? []).map((it, realIdx) => {
-                    if (it.type !== "CLUB") return null;
-
-                    const bonusFromItem =
-                      (it.bonusMode === "TOTAL" ? clampInt(it.bonusValue || 0) : 0) || 0;
-
-                    const parsedMeta = safeJsonParse<ClubMeta>(it.details);
-                    const meta = parsedMeta
-                      ? {
-                          ...parsedMeta,
-                          bonusPoints: Math.max(
-                            0,
-                            clampInt(parsedMeta.bonusPoints ?? bonusFromItem)
-                          ),
-                        }
-                      : {
-                          program: (it.programTo || "LIVELO") as LoyaltyProgram,
-                          tierK:
-                            Math.max(
-                              1,
-                              Math.round((it.pointsFinal || 0) / 1000) || 10
-                            ) || 10,
-                          priceCents: it.amountCents || 0,
-                          renewalDay: defaultClubRenewalDay(
-                            (it.programTo || "LIVELO") as LoyaltyProgram
-                          ),
-                          startDateISO: isoToday(),
-                          bonusPoints: Math.max(0, bonusFromItem),
-                        };
-
-                    return (
-                      <tr
-                        key={realIdx}
-                        className="border-t border-slate-100 bg-white/60 transition hover:bg-slate-50/80"
-                      >
-                        <td className="p-3 align-middle">
-                          <select
-                            value={meta.program}
-                            disabled={itemsLocked}
-                            onChange={(e) => {
-                              const program = e.target.value as LoyaltyProgram;
-                              const liveloPatch =
-                                program === "LIVELO" ? liveloMetaDefaults() : {};
-                              const next: ClubMeta = {
-                                ...meta,
-                                program,
-                                renewalDay: defaultClubRenewalDay(program),
-                                ...liveloPatch,
-                              };
-                              updateItem(realIdx, {
-                                details: JSON.stringify(next),
-                                programTo: next.program,
-                                ...(program === "LIVELO" && liveloClubSub
-                                  ? {
-                                      bonusMode: "TOTAL" as const,
-                                      bonusValue: Math.max(
-                                        0,
-                                        clampInt(next.bonusPoints || 0)
-                                      ),
-                                      pointsBase: (next.tierK || 10) * 1000,
-                                    }
-                                  : {}),
-                              });
-                            }}
-                            className={CONTROL_SELECT_SM}
-                          >
-                            <option value="LIVELO">Livelo</option>
-                            <option value="SMILES">Smiles</option>
-                            <option value="LATAM">LATAM</option>
-                            <option value="ESFERA">Esfera</option>
-                            <option value="IBERIA">Iberia</option>
-                          </select>
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          <select
-                            value={meta.tierK}
-                            disabled={itemsLocked}
-                            onChange={(e) => {
-                              const next: ClubMeta = {
-                                ...meta,
-                                tierK: clampInt(e.target.value),
-                              };
-                              updateItem(realIdx, {
-                                details: JSON.stringify(next),
-                                pointsBase: next.tierK * 1000,
-                                pointsFinal: next.tierK * 1000,
-                              });
-                            }}
-                            className={CONTROL_SELECT_SM}
-                          >
-                            {CLUB_TIERS.map((k) => (
-                              <option key={k} value={k}>
-                                {k}k
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          <input
-                            type="number"
-                            value={(meta.priceCents || 0) / 100}
-                            disabled={itemsLocked}
-                            onChange={(e) => {
-                              const cents = roundCents(
-                                Number(e.target.value || 0) * 100
-                              );
-                              const next: ClubMeta = {
-                                ...meta,
-                                priceCents: cents,
-                              };
-                              updateItem(realIdx, {
-                                details: JSON.stringify(next),
-                                amountCents: cents,
-                              });
-                            }}
-                            className={CONTROL_INPUT_MONO}
-                          />
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          <input
-                            type="number"
-                            value={meta.renewalDay}
-                            disabled={itemsLocked}
-                            onChange={(e) => {
-                              const next: ClubMeta = {
-                                ...meta,
-                                renewalDay: clampDay(e.target.value),
-                              };
-                              updateItem(realIdx, {
-                                details: JSON.stringify(next),
-                              });
-                            }}
-                            className={CONTROL_INPUT_MONO}
-                          />
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          <input
-                            type="date"
-                            value={meta.startDateISO}
-                            disabled={itemsLocked}
-                            onChange={(e) => {
-                              const next: ClubMeta = {
-                                ...meta,
-                                startDateISO: e.target.value || isoToday(),
-                              };
-                              updateItem(realIdx, {
-                                details: JSON.stringify(next),
-                              });
-                            }}
-                            className={cn(CONTROL_INPUT, "py-2 text-[13px]")}
-                          />
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          {meta.program === "LIVELO" ? (
-                            (() => {
-                              const cycle = computeLiveloCycleMonth(meta.startDateISO);
-                              return (
-                                <span
-                                  className={cn(
-                                    "inline-flex rounded-full border px-2 py-0.5 text-xs font-medium",
-                                    liveloCycleBadgeClass(cycle.month)
-                                  )}
-                                  title={cycle.label}
-                                >
-                                  {cycle.label}
-                                </span>
-                              );
-                            })()
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        <td className="p-3 font-mono text-sm tabular-nums text-slate-800">
-                          {meta.tierK * 1000}
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          <input
-                            type="number"
-                            min={0}
-                            value={Math.max(0, clampInt(meta.bonusPoints || 0))}
-                            disabled={itemsLocked}
-                            onChange={(e) => {
-                              const bonusPoints = Math.max(
-                                0,
-                                clampInt(e.target.value || 0)
-                              );
-                              const next: ClubMeta = {
-                                ...meta,
-                                bonusPoints,
-                              };
-                              updateItem(realIdx, {
-                                details: JSON.stringify(next),
-                                bonusMode: "TOTAL",
-                                bonusValue: bonusPoints,
-                                pointsFinal: calcItemPointsFinal({
-                                  ...it,
-                                  pointsBase: next.tierK * 1000,
-                                  bonusMode: "TOTAL",
-                                  bonusValue: bonusPoints,
-                                }),
-                              });
-                            }}
-                            className={CONTROL_INPUT_MONO}
-                          />
-                        </td>
-
-                        <td className="p-3 font-mono text-sm tabular-nums text-slate-900">
-                          {Math.max(0, clampInt(it.pointsFinal || 0)).toLocaleString("pt-BR")}
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          {meta.program === "LIVELO" && meta.clubSubscriptionId ? (
-                            <label className="inline-flex items-center gap-2 text-xs text-slate-700">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(meta.renewedThisCycle)}
-                                disabled={
-                                  itemsLocked ||
-                                  clubRenewSavingId === meta.clubSubscriptionId
-                                }
-                                onChange={(e) =>
-                                  void toggleClubRenewed(
-                                    meta.clubSubscriptionId!,
-                                    e.target.checked
-                                  )
-                                }
-                                className="h-4 w-4 rounded border-slate-300"
-                              />
-                              {meta.renewedThisCycle ? "Sim" : "Não"}
-                            </label>
-                          ) : meta.program === "LIVELO" ? (
-                            <span
-                              className="text-xs text-amber-700"
-                              title="Libere a compra para cadastrar o clube e habilitar o controle de renovação."
-                            >
-                              Após liberar
-                            </span>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        <td className="p-3 align-middle">
-                          <button
-                            type="button"
-                            onClick={() => removeItemByIndex(realIdx)}
-                            disabled={itemsLocked}
-                            className={cn(
-                              BTN_GHOST,
-                              "h-8 text-rose-700 border-rose-200 hover:bg-rose-50"
-                            )}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                            Remover
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
-            Clubes são itens <span className="font-semibold text-slate-800">CLUB</span>: entram no
-            custo total e o bônus em milhas soma aos pontos do item.
-          </p>
-        </StepSection>
-      )}
-
-      {draft && (
-        <StepSection
-          step={4}
-          title="Itens (pontos e custos)"
-          hint="Transferências, compras de pontos, ajustes e custos extras. Em compra já liberada, os novos itens entram neste mesmo ID e o milheiro recalcula."
-          action={
-            <button
-              type="button"
-              onClick={addTransferItem}
-              disabled={itemsLocked}
-              className={BTN_PRIMARY}
-            >
-              <Package className="h-4 w-4" strokeWidth={2} aria-hidden />
-              Adicionar item
-            </button>
-          }
-        >
-          {otherItems.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-8 text-center text-sm text-slate-600">
-              Sem itens além de clubes. Adicione transferências ou custos quando precisar.
-            </div>
-          )}
-
-          {otherItems.length > 0 && (
-            <div className="space-y-4">
-              {(draft.items ?? []).map((it, realIdx) => {
-                if (it.type === "CLUB" || isAutoRemainingItem(it)) return null;
-
-                const key = makeKey(it, realIdx);
-                const allowManual = !!itemsAllowManualFinal[key];
-
-                return (
-                  <ItemCard
-                    key={key}
-                    it={it}
-                    realIdx={realIdx}
-                    allowManual={allowManual}
-                    locked={itemsLocked}
-                    onUpdateItem={updateItem}
-                    onRemoveItem={removeItemByIndex}
-                    onToggleAllowManual={(v) =>
-                      setItemsAllowManualFinal((s) => ({ ...s, [key]: v }))
-                    }
-                  />
-                );
-              })}
-            </div>
-          )}
-
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
-            O milheiro usa os pontos dos itens desta compra na CIA, não o saldo antigo da conta.
-          </p>
-        </StepSection>
-      )}
-
-      {draft && cedenteSel && (
-        <StepSection
-          step={5}
-          title="Saldo esperado e CIA (milheiro)"
-          hint="Marque Auto para recalcular a partir do saldo atual + itens. Ao liberar, o cedente passa a ter exatamente estes saldos."
-        >
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="space-y-1.5">
-              <label className={FIELD_LABEL}>CIA base (milheiro)</label>
-              <select
-                value={draft.ciaProgram || ""}
-                disabled={!!isReleased}
-                onChange={(e) =>
-                  updateDraft({
-                    ciaProgram: (e.target.value || null) as LoyaltyProgram | null,
-                  })
-                }
-                className={CONTROL_SELECT}
-              >
-                <option value="">Selecione…</option>
-                <option value="LATAM">LATAM</option>
-                <option value="SMILES">Smiles</option>
-                <option value="IBERIA">Iberia</option>
-              </select>
-              <p className="text-[11px] text-slate-500">
-                O milheiro usa os pontos dos itens desta compra na CIA escolhida.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-4">
-              <div className={FIELD_LABEL}>Pontos no milheiro</div>
-              <div className="mt-1 text-lg font-bold tabular-nums tracking-tight text-slate-900">
-                {Math.max(0, pointsForMilheiro(draft)).toLocaleString("pt-BR")}
-              </div>
-              <p className="mt-1 text-xs text-slate-500">
-                Fonte: itens {draft.ciaProgram || "da CIA"} nesta compra
-                {clampInt(draft.remainingCostCents) > 0 ? " + remanescente com custo" : ""}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-4">
-              <div className={FIELD_LABEL}>Milheiro (CIA)</div>
-              <div className="mt-1 text-lg font-bold tabular-nums tracking-tight text-slate-900">
-                {fmtMoneyBR(totals?.costPerKiloCents || 0)}
-              </div>
-              <p className="mt-1 text-xs text-slate-500">Baseado nos itens desta compra na CIA.</p>
-            </div>
-          </div>
-
-          {activeContextLoading && draft.ciaProgram && (
-            <div className="mt-4 flex items-center gap-2 text-sm text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              Verificando ID de compra ativo…
-            </div>
-          )}
-
-          {!activeContextLoading && activeContext?.activePurchase && !isReleased ? (
-            <div className="mt-5 rounded-2xl border border-indigo-200/90 bg-indigo-50/80 p-4">
-              <p className="text-sm font-semibold text-indigo-950">
-                Já existe a compra {activeContext.activePurchase.numero} liberada nesta CIA
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-indigo-900/90">
-                Para não distorcer o milheiro, adicione as novas transferências e clubes
-                dentro daquele ID — não misture o remanescente numa compra nova.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  router.push(`/dashboard/compras/${activeContext.activePurchase!.purchaseId}`)
-                }
-                className={cn(BTN_PRIMARY, "mt-3")}
-              >
-                Abrir compra {activeContext.activePurchase.numero} e adicionar itens
-              </button>
-            </div>
-          ) : null}
-
-          {!activeContextLoading &&
-            draft.ciaProgram &&
-            (draft.ciaProgram === "LATAM" || draft.ciaProgram === "SMILES") && (
-              <div
-                className={cn(
-                  "mt-5 rounded-2xl border p-4 shadow-sm",
-                  remanescentePreview.remaining > 0
-                    ? "border-amber-200/90 bg-amber-50/80"
-                    : "border-slate-200/90 bg-slate-50/80"
-                )}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p
-                      className={cn(
-                        "text-sm font-semibold",
-                        remanescentePreview.remaining > 0 ? "text-amber-950" : "text-slate-900"
-                      )}
-                    >
-                      Remanescente para venda
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-700">
-                      {remanescentePreview.remaining > 0 ? (
-                        remanescentePreview.mode === "active" ? (
-                          <>
-                            O saldo atual de{" "}
-                            <span className="font-medium">
-                              {remanescentePreview.remaining.toLocaleString("pt-BR")} pts
-                            </span>{" "}
-                            é o remanescente do ID anterior ({remanescentePreview.activeNumero})
-                            disponível para venda nesta compra. O custo sugerido é o{" "}
-                            <span className="font-medium">
-                              valor que falta para zerar o lucro projetado
-                            </span>{" "}
-                            daquela compra — você pode ajustar antes de incluir nos itens.
-                          </>
-                        ) : (
-                          <>
-                            O cedente já tem{" "}
-                            <span className="font-medium">
-                              {remanescentePreview.remaining.toLocaleString("pt-BR")} pts
-                            </span>{" "}
-                            em {draft.ciaProgram === "LATAM" ? "LATAM" : "Smiles"} (saldo atual).
-                            Esses pontos entram nesta compra para venda. O custo sugerido é{" "}
-                            <span className="font-medium">saldo × milheiro desta compra</span>.
-                          </>
-                        )
-                      ) : (
-                        <>
-                          Sem saldo remanescente nesta CIA (nem ID anterior nem saldo atual). Os
-                          custos vêm apenas dos itens da etapa 4.
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  {activeContext?.activePurchase ? (
+              {!activeContextLoading && activeContext?.activePurchase && !isReleased ? (
+                <div className="mt-4 rounded-2xl border border-indigo-200/90 bg-indigo-50/80 p-4">
+                  <p className="text-sm font-semibold text-indigo-950">
+                    A compra {activeContext.activePurchase.numero} já está liberada nesta companhia
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-indigo-900/90">
+                    Para não distorcer o milheiro, lance as novas transferências e clubes naquela compra.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={
-                        !!isReleased ||
-                        cancelingActiveId === activeContext.activePurchase.purchaseId
-                      }
-                      onClick={() =>
-                        void cancelActivePurchaseWithoutImpact(
-                          activeContext.activePurchase!.purchaseId
-                        )
-                      }
-                      className={cn(
-                        BTN_GHOST,
-                        remanescentePreview.remaining > 0
-                          ? "border-amber-300 text-amber-900 hover:bg-amber-100/80"
-                          : "border-slate-300 text-slate-700 hover:bg-slate-100"
-                      )}
+                      onClick={() => router.push(`/dashboard/compras/${activeContext.activePurchase!.purchaseId}`)}
+                      className={BTN_PRIMARY}
+                    >
+                      Abrir {activeContext.activePurchase.numero}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!isReleased || cancelingActiveId === activeContext.activePurchase.purchaseId}
+                      onClick={() => void cancelActivePurchaseWithoutImpact(activeContext.activePurchase!.purchaseId)}
+                      className={BTN_SECONDARY}
                     >
                       {cancelingActiveId === activeContext.activePurchase.purchaseId ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                       ) : null}
-                      Cancelar ID anterior sem impacto
+                      Cancelar {activeContext.activePurchase.numero} sem impacto
                     </button>
-                  ) : null}
+                  </div>
                 </div>
+              ) : null}
 
-                {remanescentePreview.remaining > 0 ? (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-xl border border-amber-300/80 bg-white px-3 py-2.5">
-                      <div className={FIELD_LABEL}>Pts remanescentes (saldo atual)</div>
-                      <div className="mt-1 font-mono text-xl font-bold tabular-nums text-amber-950">
-                        {remanescentePreview.remaining.toLocaleString("pt-BR")}
-                      </div>
-                      {remanescentePreview.balanceMismatch ? (
-                        <p className="mt-1 text-[11px] text-amber-900/80">
-                          ID registra{" "}
-                          {remanescentePreview.idRemaining.toLocaleString("pt-BR")} pts — usando
-                          saldo atual da conta.
-                        </p>
-                      ) : null}
-                    </div>
-
+              {!activeContextLoading &&
+              remanescentePreview.remaining > 0 &&
+              (draft.ciaProgram === "LATAM" || draft.ciaProgram === "SMILES") ? (
+                <div className="mt-4 rounded-2xl border border-amber-200/90 bg-amber-50/70 p-4">
+                  <p className="text-sm text-amber-950">
+                    A conta já tinha{" "}
+                    <b className="tabular-nums">{remanescentePreview.remaining.toLocaleString("pt-BR")} pts</b>{" "}
+                    {PROGRAM_LABEL[draft.ciaProgram]}
+                    {remanescentePreview.mode === "active" ? ` (sobra da compra ${remanescentePreview.activeNumero})` : ""}.
+                    Eles entram nesta compra para venda com o custo abaixo.
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     {remanescentePreview.mode === "active" ? (
-                      <div className="rounded-xl border border-amber-200/60 bg-white/80 px-3 py-2.5">
-                        <div className={FIELD_LABEL}>Falta p/ lucro zero (sugerido)</div>
-                        <div className="mt-1 font-mono text-xl font-bold tabular-nums text-slate-900">
+                      <div className="rounded-xl border border-amber-200 bg-white px-3 py-2">
+                        <div className={FIELD_LABEL}>Falta para lucro zero da compra anterior</div>
+                        <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-900">
                           {fmtMoneyBR(remanescentePreview.profitGap)}
                         </div>
-                        <p className="mt-1 text-[11px] text-amber-900/80">
-                          Lucro projetado do ID anterior ao vender o saldo restante
-                        </p>
                       </div>
                     ) : (
-                      <div className="space-y-1.5">
-                        <label className={FIELD_LABEL}>Milheiro desta compra (R$/mil)</label>
+                      <div className="space-y-1">
+                        <label className={FIELD_LABEL}>Milheiro para esses pontos (R$)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -2640,241 +2279,287 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
                             milheiroTouchedRef.current = true;
                             remainingCostTouchedRef.current = false;
                             lastAutoRemainingKey.current = "";
-                            setSuggestedMilheiroCents(
-                              roundCents(Number(e.target.value || 0) * 100)
-                            );
+                            setSuggestedMilheiroCents(roundCents(Number(e.target.value || 0) * 100));
                           }}
                           className={CONTROL_INPUT_MONO}
                           placeholder="Ex.: 25,24"
                         />
                         {activeContext?.draftAvgMilheiroCents ? (
                           <p className="text-[11px] text-amber-900/80">
-                            Média dos itens com custo:{" "}
-                            {fmtMoneyBR(activeContext.draftAvgMilheiroCents)}
+                            Média dos itens: {fmtMoneyBR(activeContext.draftAvgMilheiroCents)}
                           </p>
                         ) : null}
                       </div>
                     )}
-
-                    <div className="space-y-1.5">
-                      <label className={FIELD_LABEL}>Custo remanescente (R$)</label>
+                    <div className="space-y-1">
+                      <label className={FIELD_LABEL}>Custo desses pontos (R$)</label>
                       <input
                         type="number"
                         step="0.01"
                         min={0}
-                        value={
-                          remanescentePreview.cost > 0 ? remanescentePreview.cost / 100 : ""
-                        }
+                        value={remanescentePreview.cost > 0 ? remanescentePreview.cost / 100 : ""}
                         disabled={!!isReleased}
                         onChange={(e) => {
                           remainingCostTouchedRef.current = true;
                           lastAutoRemainingKey.current = "";
-                          setSuggestedRemainingCostCents(
-                            roundCents(Number(e.target.value || 0) * 100)
-                          );
+                          setSuggestedRemainingCostCents(roundCents(Number(e.target.value || 0) * 100));
                         }}
                         className={CONTROL_INPUT_MONO}
                         placeholder={
                           remanescentePreview.mode === "active"
                             ? fmtMoneyBR(remanescentePreview.profitGap)
-                            : fmtMoneyBR(
-                                costFromPointsAndMilheiro(
-                                  remanescentePreview.remaining,
-                                  remanescentePreview.mil
-                                )
-                              )
+                            : fmtMoneyBR(costFromPointsAndMilheiro(remanescentePreview.remaining, remanescentePreview.mil))
                         }
                       />
-                      <p className="text-[11px] text-emerald-800/90">
-                        {remanescentePreview.cost > 0 ||
-                        remanescentePreview.profitGap > 0 ||
-                        (remanescentePreview.mode === "balance" && remanescentePreview.mil > 0)
-                          ? "Incluído no subtotal — resumo atualiza abaixo"
-                          : "Sem custo sugerido — informe manualmente se necessário"}
-                      </p>
+                      {remanescentePreview.balanceMismatch ? (
+                        <p className="text-[11px] text-amber-900/80">
+                          A compra anterior registra {remanescentePreview.idRemaining.toLocaleString("pt-BR")} pts; vale o
+                          saldo atual da conta.
+                        </p>
+                      ) : null}
                     </div>
                   </div>
+                </div>
+              ) : null}
+            </StepSection>
+
+            {/* 3. Saldos depois de liberar */}
+            {cedenteSel ? (
+              <StepSection
+                step={3}
+                title="Saldos depois de liberar"
+                hint="Calculados sozinhos: saldo de hoje + o que entrou − o que saiu. Ajuste só se a conta mostrar outro número."
+                action={
+                  <button type="button" onClick={() => setShowAllBalances((v) => !v)} className={BTN_GHOST}>
+                    {showAllBalances ? "Só os que mudam" : "Ver todos os programas"}
+                  </button>
+                }
+              >
+                <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+                  <table className="w-full text-sm">
+                    <thead className={TABLE_HEAD}>
+                      <tr>
+                        <th className="px-3 py-2">Programa</th>
+                        <th className="px-3 py-2 text-right">Hoje</th>
+                        <th className="px-3 py-2 text-right">Entra / sai</th>
+                        <th className="px-3 py-2 text-right">Fica</th>
+                        <th className="px-3 py-2 text-right">Ajustar</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {balanceRows
+                        .filter(([prog, , cur]) => {
+                          const delta = computedExpected?.deltas[prog] || 0;
+                          return showAllBalances || cur > 0 || delta !== 0 || !expectedAuto[prog];
+                        })
+                        .map(([prog, label, cur, value]) => {
+                          const delta = computedExpected?.deltas[prog] || 0;
+                          const auto = expectedAuto[prog];
+                          return (
+                            <tr key={prog}>
+                              <td className="px-3 py-2 font-medium text-slate-900">{label}</td>
+                              <td className="px-3 py-2 text-right tabular-nums text-slate-600">{cur.toLocaleString("pt-BR")}</td>
+                              <td
+                                className={cn(
+                                  "px-3 py-2 text-right font-semibold tabular-nums",
+                                  delta > 0 ? "text-emerald-700" : delta < 0 ? "text-rose-700" : "text-slate-400"
+                                )}
+                              >
+                                {delta > 0 ? "+" : ""}
+                                {delta.toLocaleString("pt-BR")}
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                {auto ? (
+                                  <span
+                                    className={cn("font-bold tabular-nums", (value ?? 0) < 0 ? "text-rose-700" : "text-slate-900")}
+                                    title={(value ?? 0) < 0 ? "Saldo negativo: confira os pontos que saíram" : undefined}
+                                  >
+                                    {(value ?? 0).toLocaleString("pt-BR")}
+                                  </span>
+                                ) : (
+                                  <input
+                                    type="number"
+                                    value={value ?? ""}
+                                    disabled={itemsLocked}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      const n = raw === "" ? null : Math.trunc(Number(raw) || 0);
+                                      updateDraft({ [expectedKey[prog]]: n } as Partial<PurchaseDraft>);
+                                    }}
+                                    className="w-32 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-right font-mono text-sm tabular-nums"
+                                  />
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-500">
+                                  <input
+                                    type="checkbox"
+                                    checked={!auto}
+                                    disabled={itemsLocked}
+                                    onChange={(e) => setExpectedAuto((s) => ({ ...s, [prog]: !e.target.checked }))}
+                                    className="rounded border-slate-300"
+                                  />
+                                  à mão
+                                </label>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              </StepSection>
+            ) : null}
+
+            {/* Custos fixos */}
+            <div className={cn(SECTION, "p-4")}>
+              <button
+                type="button"
+                onClick={() => setFixosOpen((v) => !v)}
+                className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-left text-sm"
+              >
+                <span className="font-semibold text-slate-900">Custos fixos e observação</span>
+                <span className="text-slate-600">
+                  Taxa cedente <b className="tabular-nums">{fmtMoneyBR(draft.cedentePayCents)}</b> · Caixa Vias{" "}
+                  <b className="tabular-nums">{fmtMoneyBR(draft.caixaViasAereasCents)}</b> · Comissão{" "}
+                  <b className="tabular-nums">
+                    {(draft.vendorCommissionBps / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%
+                  </b>{" "}
+                  · Meta = milheiro + <b className="tabular-nums">{fmtMoneyBR(draft.targetMarkupCents)}</b>
+                </span>
+                <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-indigo-700">
+                  {fixosOpen ? "Fechar" : "Editar"}
+                  <ChevronDown className={cn("h-3.5 w-3.5 transition", fixosOpen && "rotate-180")} aria-hidden />
+                </span>
+              </button>
+              {fixosOpen ? (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {(
+                    [
+                      ["cedentePayCents", "Taxa do cedente (R$)", DEFAULT_CEDENTE_PAY_CENTS, "Paga ao dono da conta."],
+                      ["targetMarkupCents", "Markup da meta (R$/milheiro)", DEFAULT_TARGET_MARKUP_CENTS, "Meta de venda = milheiro + isto."],
+                      ["caixaViasAereasCents", "Caixa Vias Aéreas (R$)", DEFAULT_CAIXA_VIAS_AEREAS_CENTS, "Entra no custo e no milheiro."],
+                    ] as const
+                  ).map(([field, label, def, hint]) => (
+                    <div key={field} className="space-y-1">
+                      <label className={FIELD_LABEL}>{label}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={(draft[field] as number) / 100}
+                        disabled={itemsLocked}
+                        onChange={(e) =>
+                          updateDraft({ [field]: Math.max(0, roundCents(Number(e.target.value || 0) * 100)) } as Partial<PurchaseDraft>)
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "-" || e.key === "e" || e.key === "E") e.preventDefault();
+                        }}
+                        className={CONTROL_INPUT_MONO}
+                      />
+                      <p className="text-[11px] text-slate-500">
+                        {hint} Padrão {fmtMoneyBR(def)}.
+                      </p>
+                    </div>
+                  ))}
+                  <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+                    <label className={FIELD_LABEL}>Observação</label>
+                    <input
+                      value={draft.note || ""}
+                      disabled={itemsLocked}
+                      onChange={(e) => updateDraft({ note: e.target.value })}
+                      className={CONTROL_INPUT}
+                      placeholder="Opcional"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 sm:col-span-2 lg:col-span-3">
+                    A comissão do vendedor vem das{" "}
+                    <a href="/dashboard/configuracoes" className="font-medium text-indigo-700 hover:underline">
+                      Configurações
+                    </a>
+                    .
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Lateral: resumo + liberar */}
+          <aside className="space-y-3 xl:sticky xl:top-4 xl:self-start">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Wallet className="h-4 w-4 text-slate-400" strokeWidth={2} aria-hidden />
+                Resumo
+                {draft.ciaProgram ? (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                    {PROGRAM_LABEL[draft.ciaProgram]}
+                  </span>
                 ) : null}
               </div>
-            )}
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <ExpectedBalance
-              label="LATAM"
-              program="LATAM"
-              current={cedenteSel.pontosLatam}
-              delta={computedExpected?.deltas.LATAM || 0}
-              value={draft.expectedLatamPoints}
-              auto={expectedAuto.LATAM}
-              disabled={itemsLocked}
-              onToggleAuto={(v) => setExpectedAuto((s) => ({ ...s, LATAM: v }))}
-              onChange={(v) => updateDraft({ expectedLatamPoints: v })}
-            />
-            <ExpectedBalance
-              label="Smiles"
-              program="SMILES"
-              current={cedenteSel.pontosSmiles}
-              delta={computedExpected?.deltas.SMILES || 0}
-              value={draft.expectedSmilesPoints}
-              auto={expectedAuto.SMILES}
-              disabled={itemsLocked}
-              onToggleAuto={(v) => setExpectedAuto((s) => ({ ...s, SMILES: v }))}
-              onChange={(v) => updateDraft({ expectedSmilesPoints: v })}
-            />
-            <ExpectedBalance
-              label="Livelo"
-              program="LIVELO"
-              current={cedenteSel.pontosLivelo}
-              delta={computedExpected?.deltas.LIVELO || 0}
-              value={draft.expectedLiveloPoints}
-              auto={expectedAuto.LIVELO}
-              disabled={itemsLocked}
-              onToggleAuto={(v) => setExpectedAuto((s) => ({ ...s, LIVELO: v }))}
-              onChange={(v) => updateDraft({ expectedLiveloPoints: v })}
-            />
-            <ExpectedBalance
-              label="Esfera"
-              program="ESFERA"
-              current={cedenteSel.pontosEsfera}
-              delta={computedExpected?.deltas.ESFERA || 0}
-              value={draft.expectedEsferaPoints}
-              auto={expectedAuto.ESFERA}
-              disabled={itemsLocked}
-              onToggleAuto={(v) => setExpectedAuto((s) => ({ ...s, ESFERA: v }))}
-              onChange={(v) => updateDraft({ expectedEsferaPoints: v })}
-            />
-            <ExpectedBalance
-              label="Iberia"
-              program="IBERIA"
-              current={cedenteSel.pontosIberia}
-              delta={computedExpected?.deltas.IBERIA || 0}
-              value={draft.expectedIberiaPoints}
-              auto={expectedAuto.IBERIA}
-              disabled={itemsLocked}
-              onToggleAuto={(v) => setExpectedAuto((s) => ({ ...s, IBERIA: v }))}
-              onChange={(v) => updateDraft({ expectedIberiaPoints: v })}
-            />
-          </div>
-
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
-            Ao <span className="font-semibold text-slate-800">liberar</span>, os pontos do cedente
-            serão atualizados para os valores em <span className="font-medium">Esperado</span>.
-          </p>
-        </StepSection>
-      )}
-
-      </div>
-
-      {draft && (
-        <aside className="space-y-3 xl:sticky xl:top-4 xl:self-start">
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-              <Wallet className="h-4 w-4 text-slate-400" strokeWidth={2} aria-hidden />
-              Resumo de custos
-              {draft.ciaProgram ? (
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                  CIA {draft.ciaProgram}
-                </span>
-              ) : (
-                <a href="#etapa-5" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
-                  escolha a CIA
-                </a>
-              )}
-            </div>
-
-            <div className="mt-3 rounded-xl bg-slate-900 px-4 py-3 text-white">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">Custo total</div>
-              <div className="mt-0.5 text-2xl font-bold tabular-nums">{fmtMoneyBR(totals?.totalCostCents || 0)}</div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Milheiro</div>
-                <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
-                  {fmtMoneyBR(totals?.costPerKiloCents || 0)}
+              <div className="mt-3 rounded-xl bg-slate-900 px-4 py-3 text-white">
+                <div className="text-[11px] font-medium text-slate-300">Custo total</div>
+                <div className="text-2xl font-bold tabular-nums">{fmtMoneyBR(totals?.totalCostCents || 0)}</div>
+                <div className="mt-1 text-xs text-slate-300">
+                  {ptsMil.toLocaleString("pt-BR")} pts para vender
                 </div>
               </div>
-              <div
-                className={cn(
-                  "rounded-xl border px-3 py-2",
-                  (totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0)
-                    ? "border-rose-200 bg-rose-50/80"
-                    : "border-emerald-100 bg-emerald-50/70"
-                )}
-              >
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Meta</div>
-                <div
-                  className={cn(
-                    "mt-0.5 text-lg font-bold tabular-nums",
-                    (totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0)
-                      ? "text-rose-800"
-                      : "text-emerald-900"
-                  )}
-                >
-                  {fmtMoneyBR(totals?.targetPerKiloCents || 0)}
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                  <div className="text-[11px] text-slate-500">Milheiro</div>
+                  <div className="text-lg font-bold tabular-nums text-slate-900">{fmtMoneyBR(totals?.costPerKiloCents || 0)}</div>
                 </div>
+                <div className={cn("rounded-xl border px-3 py-2", metaBelow ? "border-rose-200 bg-rose-50" : "border-emerald-100 bg-emerald-50")}>
+                  <div className="text-[11px] text-slate-500">Vender acima de</div>
+                  <div className={cn("text-lg font-bold tabular-nums", metaBelow ? "text-rose-800" : "text-emerald-900")}>
+                    {fmtMoneyBR(totals?.targetPerKiloCents || 0)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-1.5 text-sm">
+                <Row label="Itens" value={fmtMoneyBR(Math.max(0, (totals?.subtotalCostCents || 0) - (draft.cedentePayCents || 0) - (draft.remainingCostCents || 0)))} />
+                {draft.remainingCostCents > 0 ? <Row label="Pontos que já estavam" value={fmtMoneyBR(draft.remainingCostCents)} /> : null}
+                <Row label="Taxa do cedente" value={fmtMoneyBR(draft.cedentePayCents || 0)} />
+                <Row label="Comissão" value={fmtMoneyBR(totals?.vendorCommissionCents || 0)} />
+                <Row label="Caixa Vias Aéreas" value={fmtMoneyBR(draft.caixaViasAereasCents || 0)} />
               </div>
             </div>
 
-            <div className="mt-3 space-y-1.5 text-sm">
-              <Row label="Subtotal" value={fmtMoneyBR(totals?.subtotalCostCents || 0)} />
-              <Row label="Comissão" value={fmtMoneyBR(totals?.vendorCommissionCents || 0)} />
-              <Row label="Caixa Vias Aéreas" value={fmtMoneyBR(draft.caixaViasAereasCents || 0)} />
-              <Row
-                label="Pts no milheiro"
-                value={Math.max(0, pointsForMilheiro(draft)).toLocaleString("pt-BR")}
-                bold
-              />
-            </div>
-
-            {remanescentePreview.remaining > 0 && remanescentePreview.cost > 0 ? (
-              <p className="mt-3 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-                Remanescente
-                {remanescentePreview.activeNumero ? ` (${remanescentePreview.activeNumero})` : " (saldo atual)"}:{" "}
-                {fmtMoneyBR(remanescentePreview.cost)} já no subtotal.
-              </p>
+            {!isReleased ? (
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
+                <div className="text-sm font-semibold text-slate-900">Antes de liberar</div>
+                <ul className="mt-2 space-y-1.5 text-sm">
+                  {checklist.map((c) => (
+                    <li key={c.label} className={cn("flex items-center gap-2", c.ok ? "text-slate-700" : "text-slate-400")}>
+                      {c.ok ? (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+                      ) : (
+                        <span className="h-4 w-4 rounded-full border-2 border-slate-300" aria-hidden />
+                      )}
+                      {c.label}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-[11px] text-slate-500">
+                  Ao liberar, os saldos do cedente passam a ser os da coluna “Fica”.
+                </p>
+              </div>
             ) : null}
-            {(totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0) ? (
-              <p className="mt-2 flex items-start gap-1.5 text-[12px] font-medium text-rose-700">
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
-                A meta não pode ficar abaixo do milheiro ({fmtMoneyBR(totals?.costPerKiloCents || 0)}). Ajuste o
-                markup.
-              </p>
-            ) : null}
-            <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-              Milheiro e meta usam os pontos dos itens desta compra na CIA. Meta = milheiro + markup. A caixa Vias
-              Aéreas entra no custo e no milheiro.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-xs text-slate-500 shadow-sm">
-            {saving ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-400" aria-hidden />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
-            )}
-            <span>
-              {saving ? "Salvando alterações…" : "Salva sozinho ao editar."}
-              {draft.status === "CLOSED" && !draft.finalizedAt
-                ? " Liberada: novos itens entram neste ID."
-                : draft.finalizedAt
-                  ? " Finalizada (só leitura)."
-                  : ""}
-            </span>
-          </div>
-        </aside>
+          </aside>
+        </div>
       )}
-      </div>
 
       {draft ? (
-        <div className="sticky bottom-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-2.5 text-sm shadow-lg backdrop-blur xl:hidden">
+        <div className="fixed inset-x-3 bottom-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-2.5 text-sm shadow-lg backdrop-blur xl:hidden">
           <span className="text-slate-600">
             Total <b className="tabular-nums text-slate-900">{fmtMoneyBR(totals?.totalCostCents || 0)}</b>
           </span>
           <span className="text-slate-600">
             Milheiro <b className="tabular-nums text-slate-900">{fmtMoneyBR(totals?.costPerKiloCents || 0)}</b>
           </span>
-          <span className="text-slate-600">
+          <span className="hidden text-slate-600 sm:inline">
             Meta <b className="tabular-nums text-slate-900">{fmtMoneyBR(totals?.targetPerKiloCents || 0)}</b>
           </span>
         </div>
@@ -2945,84 +2630,36 @@ function Row(props: { label: string; value: string; bold?: boolean }) {
   );
 }
 
-function ExpectedBalance(props: {
-  label: string;
-  program: LoyaltyProgram;
-  current: number;
-  delta: number;
-  value: number | null;
-  auto: boolean;
-  disabled?: boolean;
-  onToggleAuto: (v: boolean) => void;
-  onChange: (v: number | null) => void;
+const ITEM_TYPE_META: Record<Exclude<PurchaseItemType, "CLUB">, { label: string; tone: string }> = {
+  TRANSFER: { label: "Transferência", tone: "bg-sky-100 text-sky-700" },
+  POINTS_BUY: { label: "Compra de pontos", tone: "bg-emerald-100 text-emerald-700" },
+  ADJUSTMENT: { label: "Ajuste", tone: "bg-slate-100 text-slate-600" },
+  EXTRA_COST: { label: "Custo extra", tone: "bg-amber-100 text-amber-700" },
+};
+
+function ProgramSelect(props: {
+  value: LoyaltyProgram | null | undefined;
+  disabled: boolean;
+  onChange: (v: LoyaltyProgram | null) => void;
 }) {
-  const { label, current, delta, value, auto, disabled, onToggleAuto, onChange } =
-    props;
-
-  const signedDelta =
-    delta === 0
-      ? "0"
-      : delta > 0
-      ? `+${delta.toLocaleString("pt-BR")}`
-      : `${delta.toLocaleString("pt-BR")}`;
-
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-sm font-semibold text-slate-900">{label}</div>
-        <label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600">
-          <input
-            type="checkbox"
-            checked={auto}
-            disabled={disabled}
-            onChange={(e) => onToggleAuto(e.target.checked)}
-            className="rounded border-slate-300 text-slate-900 focus:ring-slate-900/20"
-          />
-          Auto
-        </label>
-      </div>
-
-      <div className="mt-2 text-xs text-slate-600">
-        Atual:{" "}
-        <span className="font-semibold tabular-nums text-slate-900">
-          {current.toLocaleString("pt-BR")}
-        </span>
-      </div>
-
-      <div className="text-xs text-slate-600">
-        Delta:{" "}
-        <span
-          className={cn(
-            "font-semibold tabular-nums",
-            delta >= 0 ? "text-emerald-700" : "text-rose-700"
-          )}
-        >
-          {signedDelta}
-        </span>
-      </div>
-
-      <label className={cn(FIELD_LABEL, "mt-3 block")}>Esperado</label>
-      <input
-        type="number"
-        value={value ?? ""}
-        disabled={disabled || auto}
-        onChange={(e) => {
-          const raw = e.target.value;
-          if (raw === "") return onChange(null);
-          const n = Number(raw);
-          onChange(Number.isFinite(n) ? Math.trunc(n) : 0);
-        }}
-        className={cn(CONTROL_INPUT_MONO, "mt-1.5 disabled:opacity-50")}
-        placeholder="Ex.: 150000"
-      />
-      {auto && <p className="mt-1.5 text-[11px] text-slate-500">Calculado automaticamente.</p>}
-    </div>
+    <select
+      value={props.value || ""}
+      disabled={props.disabled}
+      onChange={(e) => props.onChange((e.target.value || null) as LoyaltyProgram | null)}
+      className={CONTROL_SELECT}
+    >
+      <option value="">—</option>
+      <option value="LIVELO">Livelo</option>
+      <option value="ESFERA">Esfera</option>
+      <option value="LATAM">LATAM</option>
+      <option value="SMILES">Smiles</option>
+      <option value="IBERIA">Iberia</option>
+    </select>
   );
 }
 
-/* =========================
-   NOVO: ItemCard (Etapa 4)
-   ========================= */
+/* Item da compra (transferência, compra de pontos, ajuste, custo extra) */
 function ItemCard(props: {
   it: PurchaseItem;
   realIdx: number;
@@ -3032,265 +2669,231 @@ function ItemCard(props: {
   onRemoveItem: (realIdx: number) => void;
   onToggleAllowManual: (v: boolean) => void;
 }) {
-  const { it, realIdx, allowManual, locked, onUpdateItem, onRemoveItem, onToggleAllowManual } =
-    props;
+  const { it, realIdx, allowManual, locked, onUpdateItem, onRemoveItem, onToggleAllowManual } = props;
+  const up = (patch: Partial<PurchaseItem>) => onUpdateItem(realIdx, patch);
+  const type = (it.type === "CLUB" ? "TRANSFER" : it.type) as Exclude<PurchaseItemType, "CLUB">;
+  const meta = ITEM_TYPE_META[type];
+  const hasPoints = type !== "EXTRA_COST";
+  const hasBonus = type === "TRANSFER" || type === "POINTS_BUY";
+  const final = clampInt(it.pointsFinal);
+  const TypeIcon = type === "TRANSFER" ? ArrowRightLeft : type === "POINTS_BUY" ? ShoppingCart : type === "EXTRA_COST" ? Coins : Pencil;
+
+  const summary =
+    type === "TRANSFER"
+      ? `${it.programFrom ? PROGRAM_LABEL[it.programFrom] : "?"} → ${it.programTo ? PROGRAM_LABEL[it.programTo] : "?"}`
+      : type === "EXTRA_COST"
+        ? it.title || "Custo extra"
+        : `${meta.label}${it.programTo ? ` · ${PROGRAM_LABEL[it.programTo]}` : ""}`;
 
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/30">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-[220px] space-y-1">
-          <label className={FIELD_LABEL}>Tipo</label>
-          <select
-            value={it.type}
-            disabled={locked}
-            onChange={(e) =>
-              onUpdateItem(realIdx, { type: e.target.value as PurchaseItemType })
-            }
-            className={CONTROL_SELECT}
-          >
-            <option value="TRANSFER">Transferência</option>
-            <option value="POINTS_BUY">Compra pontos</option>
-            <option value="ADJUSTMENT">Ajuste</option>
-            <option value="EXTRA_COST">Extra</option>
-          </select>
+    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", meta.tone)}>
+            <TypeIcon className="h-4 w-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-slate-900">{summary}</div>
+            <div className="text-xs text-slate-500">
+              {hasPoints ? (
+                <>
+                  <b className={cn("tabular-nums", final < 0 ? "text-rose-700" : "text-slate-700")}>
+                    {final.toLocaleString("pt-BR")} pts
+                  </b>
+                  {it.programTo ? ` na ${PROGRAM_LABEL[it.programTo]}` : ""} ·{" "}
+                </>
+              ) : null}
+              custo {fmtMoneyBR(it.amountCents || 0)}
+            </div>
+          </div>
         </div>
+        <div className="flex items-center gap-1">
+          <select
+            value={type}
+            disabled={locked}
+            onChange={(e) => up({ type: e.target.value as PurchaseItemType })}
+            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600"
+            aria-label="Tipo do item"
+          >
+            {(Object.keys(ITEM_TYPE_META) as Array<keyof typeof ITEM_TYPE_META>).map((k) => (
+              <option key={k} value={k}>
+                {ITEM_TYPE_META[k].label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => onRemoveItem(realIdx)}
+            disabled={locked}
+            className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+            title="Remover"
+            aria-label="Remover item"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      </div>
 
-        <div className="min-w-[280px] flex-1 space-y-2">
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {type === "TRANSFER" ? (
           <div className="space-y-1">
-            <label className={FIELD_LABEL}>Título</label>
+            <label className={FIELD_LABEL}>De</label>
+            <ProgramSelect value={it.programFrom} disabled={locked} onChange={(v) => up({ programFrom: v })} />
+          </div>
+        ) : null}
+        {hasPoints ? (
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>{type === "TRANSFER" ? "Para" : "Programa"}</label>
+            <ProgramSelect value={it.programTo} disabled={locked} onChange={(v) => up({ programTo: v })} />
+          </div>
+        ) : (
+          <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+            <label className={FIELD_LABEL}>Descrição</label>
             <input
               value={it.title}
               disabled={locked}
-              onChange={(e) => onUpdateItem(realIdx, { title: e.target.value })}
+              onChange={(e) => up({ title: e.target.value })}
               className={CONTROL_INPUT}
-              placeholder="Ex.: Transferência Livelo → Smiles"
+              placeholder="Ex.: taxa de transferência"
             />
           </div>
+        )}
+        {hasPoints ? (
           <div className="space-y-1">
-            <label className={FIELD_LABEL}>Detalhes (opcional)</label>
-            <input
-              value={it.details || ""}
-              disabled={locked}
-              onChange={(e) => onUpdateItem(realIdx, { details: e.target.value })}
-              className={CONTROL_INPUT}
-              placeholder="Campanha, ID do pedido, observações…"
-            />
-          </div>
-        </div>
-
-        <div className="min-w-[200px] space-y-2">
-          <div className="space-y-1">
-            <label className={FIELD_LABEL}>Custo (R$)</label>
+            <label className={FIELD_LABEL}>
+              {type === "TRANSFER" ? "Pontos enviados" : type === "POINTS_BUY" ? "Pontos comprados" : "Pontos (+/−)"}
+            </label>
             <input
               type="number"
-              value={(it.amountCents || 0) / 100}
+              value={it.pointsBase}
               disabled={locked}
-              onChange={(e) =>
-                onUpdateItem(realIdx, {
-                  amountCents: roundCents(Number(e.target.value || 0) * 100),
-                })
-              }
+              onChange={(e) => up({ pointsBase: clampInt(e.target.value) })}
               className={CONTROL_INPUT_MONO}
             />
           </div>
-          <div className="flex justify-end pt-1">
-            <button
-              type="button"
-              onClick={() => onRemoveItem(realIdx)}
-              disabled={locked}
-              className={cn(BTN_GHOST, "text-rose-700 border-rose-200 hover:bg-rose-50")}
-            >
-              <Trash2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-              Remover
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="my-5 h-px bg-slate-100" />
-
-      {/* Body grid */}
-      <div className="grid gap-3 md:grid-cols-12">
-        {/* De */}
-        <div className="md:col-span-3 space-y-1">
-          <label className={FIELD_LABEL}>De (origem)</label>
-          <select
-            value={it.programFrom || ""}
-            disabled={locked}
-            onChange={(e) =>
-              onUpdateItem(realIdx, {
-                programFrom: (e.target.value || null) as any,
-              })
-            }
-            className={CONTROL_SELECT}
-          >
-            <option value="">—</option>
-            <option value="LATAM">LATAM</option>
-            <option value="SMILES">SMILES</option>
-            <option value="LIVELO">LIVELO</option>
-            <option value="ESFERA">ESFERA</option>
-            <option value="IBERIA">IBERIA</option>
-            <option value="IBERIA">IBERIA</option>
-          </select>
-        </div>
-
-        {/* Para */}
-        <div className="md:col-span-3 space-y-1">
-          <label className={FIELD_LABEL}>Para (destino)</label>
-          <select
-            value={it.programTo || ""}
-            disabled={locked}
-            onChange={(e) =>
-              onUpdateItem(realIdx, { programTo: (e.target.value || null) as any })
-            }
-            className={CONTROL_SELECT}
-          >
-            <option value="">—</option>
-            <option value="LATAM">LATAM</option>
-            <option value="SMILES">SMILES</option>
-            <option value="LIVELO">LIVELO</option>
-            <option value="ESFERA">ESFERA</option>
-            <option value="IBERIA">IBERIA</option>
-          </select>
-        </div>
-
-        {/* Base */}
-        <div className="md:col-span-2 space-y-1">
-          <label className={FIELD_LABEL}>Pontos base</label>
-          <input
-            type="number"
-            value={it.pointsBase}
-            disabled={locked}
-            onChange={(e) =>
-              onUpdateItem(realIdx, { pointsBase: clampInt(e.target.value) })
-            }
-            className={CONTROL_INPUT_MONO}
-          />
-        </div>
-
-        <div className="md:col-span-4 space-y-1">
-          <label className={FIELD_LABEL}>Bônus</label>
-          <div className="flex items-stretch gap-2">
-            <input
-              type="number"
-              value={it.bonusValue ?? 0}
-              disabled={locked || !it.bonusMode}
-              onChange={(e) =>
-                onUpdateItem(realIdx, { bonusValue: clampInt(e.target.value) })
-              }
-              className={cn(CONTROL_INPUT_MONO_FLEX, "disabled:opacity-50")}
-              placeholder="0"
-            />
-
-            <select
-              value={it.bonusMode || ""}
-              disabled={locked}
-              onChange={(e) =>
-                onUpdateItem(realIdx, { bonusMode: e.target.value as any })
-              }
-              className={BONUS_MODE_SELECT_CLASS}
-              title="Tipo de bônus"
-            >
-              <option value="">—</option>
-              <option value="PERCENT">%</option>
-              <option value="TOTAL">+Pts</option>
-            </select>
-          </div>
-          <p className="text-[11px] text-slate-500">
-            % sobre a base · +Pts soma valor fixo
-          </p>
-        </div>
-
-        <div className="md:col-span-4 space-y-1">
-          <label className={FIELD_LABEL}>Pontos final</label>
-          <input
-            type="number"
-            value={it.pointsFinal}
-            disabled={locked || !allowManual}
-            onChange={(e) =>
-              onUpdateItem(realIdx, { pointsFinal: clampInt(e.target.value) })
-            }
-            className={cn(CONTROL_INPUT_MONO, "disabled:opacity-50")}
-          />
-
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <label className="flex items-center gap-2 text-[11px] font-medium text-slate-700">
+        ) : null}
+        {hasBonus ? (
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>Bônus</label>
+            <div className="flex gap-1.5">
               <input
-                type="checkbox"
-                checked={allowManual}
-                disabled={locked}
-                onChange={(e) => onToggleAllowManual(e.target.checked)}
-                className="rounded border-slate-300 text-slate-900"
+                type="number"
+                value={it.bonusValue ?? 0}
+                disabled={locked || !it.bonusMode}
+                onChange={(e) => up({ bonusValue: clampInt(e.target.value) })}
+                className={cn(CONTROL_INPUT_MONO_FLEX, "min-w-0 disabled:opacity-50")}
               />
-              Editar final manualmente
-            </label>
-
-            {!allowManual && (
-              <span className="text-[11px] text-slate-500">Automático (base + bônus)</span>
-            )}
+              <select
+                value={it.bonusMode || ""}
+                disabled={locked}
+                onChange={(e) => up({ bonusMode: e.target.value as PurchaseItem["bonusMode"] })}
+                className="w-[4.5rem] shrink-0 rounded-xl border border-slate-200 bg-white px-1.5 text-sm"
+                title="% sobre os pontos ou pontos fixos"
+              >
+                <option value="">sem</option>
+                <option value="PERCENT">%</option>
+                <option value="TOTAL">+pts</option>
+              </select>
+            </div>
           </div>
-        </div>
-
-        <div className="md:col-span-4 space-y-1">
-          <label className={FIELD_LABEL}>Debitado na origem</label>
+        ) : null}
+        <div className="space-y-1">
+          <label className={FIELD_LABEL}>Custo (R$)</label>
           <input
             type="number"
-            value={it.pointsDebitedFromOrigin}
+            value={(it.amountCents || 0) / 100}
             disabled={locked}
-            onChange={(e) =>
-              onUpdateItem(realIdx, {
-                pointsDebitedFromOrigin: clampInt(e.target.value),
-              })
-            }
+            onChange={(e) => up({ amountCents: roundCents(Number(e.target.value || 0) * 100) })}
             className={CONTROL_INPUT_MONO}
-            placeholder="0"
           />
-          <p className="text-[11px] text-slate-500">
-            Quando o destino ganha e a origem perde pontos.
-          </p>
-        </div>
-
-        <div className="md:col-span-4 space-y-1">
-          <label className={FIELD_LABEL}>Modo</label>
-          <select
-            value={it.transferMode || ""}
-            disabled={locked}
-            onChange={(e) =>
-              onUpdateItem(realIdx, {
-                transferMode: (e.target.value || null) as any,
-              })
-            }
-            className={CONTROL_SELECT}
-          >
-            <option value="">—</option>
-            <option value="FULL_POINTS">Só pontos</option>
-            <option value="POINTS_PLUS_CASH">Pontos + dinheiro</option>
-          </select>
-          <p className="text-[11px] text-slate-500">Forma do resgate ou transferência.</p>
-        </div>
-
-        <div className="md:col-span-4 space-y-1">
-          <label className={FIELD_LABEL}>Resumo</label>
-          <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-3 text-sm">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-600">Final</span>
-              <span className="font-mono font-semibold tabular-nums text-slate-900">
-                {clampInt(it.pointsFinal).toLocaleString("pt-BR")}
-              </span>
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <span className="text-slate-600">Custo</span>
-              <span className="font-semibold tabular-nums text-slate-900">
-                {fmtMoneyBR(it.amountCents || 0)}
-              </span>
-            </div>
-            <div className="mt-2 text-[11px] font-medium text-slate-500">
-              {it.programFrom ? PROGRAM_LABEL[it.programFrom] : "—"} →{" "}
-              {it.programTo ? PROGRAM_LABEL[it.programTo] : "—"}
-            </div>
-          </div>
         </div>
       </div>
+
+      {hasPoints ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden />
+          {type === "ADJUSTMENT" ? "Ajuste de" : "Chegam"}{" "}
+          <b className="tabular-nums text-slate-900">{final.toLocaleString("pt-BR")} pts</b>
+          {it.programTo ? <> na {PROGRAM_LABEL[it.programTo]}</> : null}
+          {type === "TRANSFER" && it.pointsDebitedFromOrigin > 0 && it.programFrom ? (
+            <span className="text-slate-500">
+              · saem {clampInt(it.pointsDebitedFromOrigin).toLocaleString("pt-BR")} da {PROGRAM_LABEL[it.programFrom]}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <details className="mt-2">
+        <summary className="cursor-pointer select-none text-xs font-medium text-slate-500 hover:text-slate-800">
+          Mais opções
+        </summary>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {hasPoints ? (
+            <div className="space-y-1">
+              <label className={FIELD_LABEL}>Nome do item</label>
+              <input value={it.title} disabled={locked} onChange={(e) => up({ title: e.target.value })} className={CONTROL_INPUT} />
+            </div>
+          ) : null}
+          <div className="space-y-1">
+            <label className={FIELD_LABEL}>Observação</label>
+            <input
+              value={it.details || ""}
+              disabled={locked}
+              onChange={(e) => up({ details: e.target.value })}
+              className={CONTROL_INPUT}
+              placeholder="Campanha, nº do pedido…"
+            />
+          </div>
+          {type === "TRANSFER" ? (
+            <>
+              <div className="space-y-1">
+                <label className={FIELD_LABEL}>Saem da origem (pts)</label>
+                <input
+                  type="number"
+                  value={it.pointsDebitedFromOrigin}
+                  disabled={locked}
+                  onChange={(e) => up({ pointsDebitedFromOrigin: clampInt(e.target.value) })}
+                  className={CONTROL_INPUT_MONO}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className={FIELD_LABEL}>Forma</label>
+                <select
+                  value={it.transferMode || ""}
+                  disabled={locked}
+                  onChange={(e) => up({ transferMode: (e.target.value || null) as TransferMode | null })}
+                  className={CONTROL_SELECT}
+                >
+                  <option value="">—</option>
+                  <option value="FULL_POINTS">Só pontos</option>
+                  <option value="POINTS_PLUS_CASH">Pontos + dinheiro</option>
+                </select>
+              </div>
+            </>
+          ) : null}
+          {hasPoints ? (
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <input
+                  type="checkbox"
+                  checked={allowManual}
+                  disabled={locked}
+                  onChange={(e) => onToggleAllowManual(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                Total à mão
+              </label>
+              <input
+                type="number"
+                value={it.pointsFinal}
+                disabled={locked || !allowManual}
+                onChange={(e) => up({ pointsFinal: clampInt(e.target.value) })}
+                className={cn(CONTROL_INPUT_MONO, "disabled:opacity-50")}
+              />
+            </div>
+          ) : null}
+        </div>
+      </details>
     </div>
   );
 }
