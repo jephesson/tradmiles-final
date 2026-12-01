@@ -180,6 +180,8 @@ export default function BonusClient() {
   } | null>(null);
   const [announceCopied, setAnnounceCopied] = useState(false);
   const [attendanceBonusActive, setAttendanceBonusActive] = useState(true);
+  /** Bônus de assiduidade do mês (soma do ranking), para o total de bônus. */
+  const [attendanceCents, setAttendanceCents] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -199,6 +201,14 @@ export default function BonusClient() {
       setRecruitment(Array.isArray(json.recruitment) ? (json.recruitment as RecruitRow[]) : []);
       if (typeof json.attendanceBonusActive === "boolean") {
         setAttendanceBonusActive(json.attendanceBonusActive);
+      }
+      try {
+        const ra = await fetch(`/api/attendance?month=${encodeURIComponent(month)}`, { cache: "no-store" });
+        const ja = await ra.json().catch(() => null);
+        const list: Array<{ bonusCents?: number }> = Array.isArray(ja?.ranking) ? ja.ranking : [];
+        setAttendanceCents(list.reduce((a, p) => a + Math.max(0, Number(p.bonusCents || 0)), 0));
+      } catch {
+        setAttendanceCents(0);
       }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Erro ao carregar.");
@@ -514,6 +524,82 @@ export default function BonusClient() {
               </div>
             </div>
           </div>
+
+          {(() => {
+            const sum = <T,>(rows: T[], f: (r: T) => number) => rows.reduce((a, r) => a + (f(r) || 0), 0);
+            const lines = [
+              {
+                label: "Meta da equipe",
+                gross: sum(preview.distributions, (d) => d.grossBonusCents),
+                tax: sum(preview.distributions, (d) => d.taxCents),
+                net: sum(preview.distributions, (d) => d.netBonusCents),
+                on: true,
+              },
+              {
+                label: "Meta individual",
+                gross: sum(individual, (r) => r.earnedGrossCents),
+                tax: sum(individual, (r) => r.taxCents),
+                net: sum(individual, (r) => r.netCents),
+                on: individualEnabled,
+              },
+              {
+                label: "Recrutamento",
+                gross: sum(recruitment, (r) => r.earnedGrossCents),
+                tax: sum(recruitment, (r) => r.taxCents),
+                net: sum(recruitment, (r) => r.netCents),
+                on: recruitmentEnabled,
+              },
+              {
+                label: "Assiduidade",
+                gross: attendanceCents,
+                tax: 0,
+                net: attendanceCents,
+                on: attendanceBonusActive,
+              },
+            ].filter((l) => l.on);
+            const tGross = sum(lines, (l) => l.gross);
+            const tTax = sum(lines, (l) => l.tax);
+            const tNet = sum(lines, (l) => l.net);
+            return (
+              <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                      Total de bônus do mês (todos os bônus)
+                    </div>
+                    <div className="mt-1 text-3xl font-bold tabular-nums text-emerald-900">{fmtMoney(tGross)}</div>
+                    <div className="text-xs text-emerald-800">
+                      bruto · imposto {fmtMoney(tTax)} · líquido <b>{fmtMoney(tNet)}</b>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800/80">
+                      <tr>
+                        <th className="py-1.5 pr-3 text-left">Bônus</th>
+                        <th className="px-3 py-1.5 text-right">Bruto</th>
+                        <th className="px-3 py-1.5 text-right">Imposto</th>
+                        <th className="py-1.5 pl-3 text-right">Líquido</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-emerald-100">
+                      {lines.map((l) => (
+                        <tr key={l.label}>
+                          <td className="py-1.5 pr-3 text-slate-800">{l.label}</td>
+                          <td className="px-3 py-1.5 text-right tabular-nums">{fmtMoney(l.gross)}</td>
+                          <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{fmtMoney(l.tax)}</td>
+                          <td className="py-1.5 pl-3 text-right font-semibold tabular-nums text-emerald-800">
+                            {fmtMoney(l.net)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="grid gap-4 lg:grid-cols-3">
             <div className="rounded-2xl border bg-white p-4 shadow-sm">
