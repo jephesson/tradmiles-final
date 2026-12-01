@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  CheckCircle2,
   Loader2,
   Package,
   Plus,
@@ -396,12 +397,12 @@ function StepSection({
   children: ReactNode;
 }) {
   return (
-    <section className={SECTION}>
-      <div className="p-5 sm:p-6">
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <section id={`etapa-${step}`} className={cn(SECTION, "scroll-mt-4")}>
+      <div className="p-4 sm:p-5">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-3 min-w-0">
             <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white shadow-md shadow-slate-900/15"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white shadow-sm"
               aria-hidden
             >
               {step}
@@ -1641,16 +1642,18 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
   }, [computedExpected, expectedAuto, itemsLocked]);
 
   return (
-    <div className="mx-auto max-w-[1800px] space-y-6 p-4 pb-10 sm:p-6">
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 space-y-3">
+    <div className="mx-auto max-w-[1800px] space-y-5 p-4 pb-10 sm:p-6">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-slate-200/90 bg-white px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 shadow-sm">
             <Receipt className="h-3.5 w-3.5 text-slate-400" strokeWidth={2} aria-hidden />
             Gestão de pontos
           </div>
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Nova compra</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              {draft ? `Compra ${draft.numero}` : "Nova compra"}
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
               Crie a compra em rascunho com autosave. Os saldos do cedente só mudam ao{" "}
               <span className="font-semibold text-slate-800">liberar</span>.
             </p>
@@ -1731,11 +1734,85 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
         </div>
       ) : null}
 
+      {draft ? (
+        <nav
+          aria-label="Etapas da compra"
+          className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white p-2 shadow-sm"
+        >
+          {[
+            { n: 1, label: "Cedente", done: true },
+            { n: 2, label: "Configuração", done: true },
+            { n: 3, label: `Clubes${clubItems.length ? ` (${clubItems.length})` : ""}`, done: clubItems.length > 0 },
+            { n: 4, label: `Itens${otherItems.length ? ` (${otherItems.length})` : ""}`, done: otherItems.length > 0 },
+            { n: 5, label: draft.ciaProgram ? `Saldo · ${draft.ciaProgram}` : "Saldo e CIA", done: Boolean(draft.ciaProgram) },
+          ].map((st) => (
+            <a
+              key={st.n}
+              href={`#etapa-${st.n}`}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              {st.done ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+              ) : (
+                <span className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 text-[10px] font-bold text-slate-500">
+                  {st.n}
+                </span>
+              )}
+              {st.label}
+            </a>
+          ))}
+        </nav>
+      ) : null}
+
+      <div className={cn("grid gap-5", draft && "xl:grid-cols-[minmax(0,1fr)_360px]")}>
+      <div className="min-w-0 space-y-5">
       <StepSection
         step={1}
         title="Cedente"
-        hint="Busque por nome, CPF ou identificador. Depois gere o rascunho com ID único."
+        hint={draft ? undefined : "Busque por nome, CPF ou identificador. Depois gere o rascunho com ID único."}
       >
+        {draft && cedenteSel ? (
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <UserRound className="h-4 w-4 text-slate-400" aria-hidden />
+                <span className="font-semibold text-slate-900">{cedenteSel.nomeCompleto}</span>
+                <span
+                  className={cn(
+                    "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                    scoreBadgeClass(cedenteSel.scoreMedia)
+                  )}
+                >
+                  Score {fmtScore(cedenteSel.scoreMedia)}/10
+                </span>
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500">
+                CPF {cedenteSel.cpf} · {cedenteSel.identificador}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["LATAM", cedenteSel.pontosLatam],
+                  ["Smiles", cedenteSel.pontosSmiles],
+                  ["Livelo", cedenteSel.pontosLivelo],
+                  ["Esfera", cedenteSel.pontosEsfera],
+                  ["Iberia", cedenteSel.pontosIberia],
+                ] as const
+              ).map(([label, pts]) => (
+                <span
+                  key={label}
+                  className={cn(
+                    "rounded-lg border px-2 py-1 text-xs tabular-nums",
+                    pts > 0 ? "border-slate-200 bg-slate-50 text-slate-800" : "border-slate-100 text-slate-400"
+                  )}
+                >
+                  <span className="font-medium">{label}</span> {pts.toLocaleString("pt-BR")}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="grid gap-5 md:grid-cols-2">
           <div className="space-y-2">
             <label className={FIELD_LABEL}>Buscar cedente</label>
@@ -1857,17 +1934,18 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
             </div>
           </div>
         </div>
+        )}
       </StepSection>
 
       {draft && (
         <StepSection
           step={2}
           title="Configuração"
-          hint="Taxa do cedente, markup e caixa Vias Aéreas. Comissão vendedor vem das Configurações (etapa 5 define a CIA)."
+          hint="Taxa do cedente, markup e caixa Vias Aéreas. A CIA do milheiro fica na etapa 5."
         >
-          <div className="space-y-4 max-w-2xl">
-              <div className="grid gap-3 md:grid-cols-3">
-                <div className="md:col-span-3 space-y-1.5">
+          <div className="space-y-4">
+              <div className="grid gap-3">
+                <div className="space-y-1.5">
                   <label className={FIELD_LABEL}>Observação</label>
                   <input
                     value={draft.note || ""}
@@ -1879,7 +1957,7 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="space-y-1.5">
                   <label className={FIELD_LABEL}>Taxa cedente (R$)</label>
                   <input
@@ -1959,25 +2037,24 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
                     Padrão R$ {(DEFAULT_CAIXA_VIAS_AEREAS_CENTS / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}. Soma no custo total e no milheiro. Pode editar; não fica negativo.
                   </p>
                 </div>
-              </div>
 
-              <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2.5 text-sm text-slate-700">
-                Comissão vendedor:{" "}
-                <span className="font-semibold tabular-nums text-slate-900">
-                  {(draft.vendorCommissionBps / 100).toLocaleString("pt-BR", {
-                    minimumFractionDigits: 0,
-                    maximumFractionDigits: 2,
-                  })}
-                  %
-                </span>
-                <span className="text-slate-500">
-                  {" "}
-                  — padrão global (
-                  <a href="/dashboard/configuracoes" className="font-medium text-indigo-700 hover:underline">
-                    Configurações
-                  </a>
-                  )
-                </span>
+                <div className="space-y-1.5">
+                  <label className={FIELD_LABEL}>Comissão vendedor</label>
+                  <div className="flex h-[42px] items-center rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 font-mono text-sm font-semibold tabular-nums text-slate-900">
+                    {(draft.vendorCommissionBps / 100).toLocaleString("pt-BR", {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 2,
+                    })}
+                    %
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Padrão global, em{" "}
+                    <a href="/dashboard/configuracoes" className="font-medium text-indigo-700 hover:underline">
+                      Configurações
+                    </a>
+                    .
+                  </p>
+                </div>
               </div>
           </div>
         </StepSection>
@@ -2686,9 +2763,11 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
         </StepSection>
       )}
 
+      </div>
+
       {draft && (
-        <div className="sticky bottom-3 z-20 space-y-2">
-          <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-lg shadow-slate-300/30 backdrop-blur-sm">
+        <aside className="space-y-3 xl:sticky xl:top-4 xl:self-start">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
               <Wallet className="h-4 w-4 text-slate-400" strokeWidth={2} aria-hidden />
               Resumo de custos
@@ -2696,106 +2775,110 @@ export default function NovaCompraClient({ purchaseId }: { purchaseId?: string }
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
                   CIA {draft.ciaProgram}
                 </span>
-              ) : null}
+              ) : (
+                <a href="#etapa-5" className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                  escolha a CIA
+                </a>
+              )}
             </div>
 
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
-              <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Subtotal</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
-                  {fmtMoneyBR(totals?.subtotalCostCents || 0)}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Comissão</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
-                  {fmtMoneyBR(totals?.vendorCommissionCents || 0)}
-                </div>
-              </div>
-              <div className="rounded-xl border border-sky-100 bg-sky-50/80 px-3 py-2.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-sky-700">Caixa Vias</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums text-sky-950">
-                  {fmtMoneyBR(draft.caixaViasAereasCents || 0)}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-900 px-3 py-2.5 text-white">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">Total</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums">
-                  {fmtMoneyBR(totals?.totalCostCents || 0)}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
+            <div className="mt-3 rounded-xl bg-slate-900 px-4 py-3 text-white">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">Custo total</div>
+              <div className="mt-0.5 text-2xl font-bold tabular-nums">{fmtMoneyBR(totals?.totalCostCents || 0)}</div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Milheiro</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
+                <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">
                   {fmtMoneyBR(totals?.costPerKiloCents || 0)}
                 </div>
               </div>
               <div
                 className={cn(
-                  "rounded-xl border px-3 py-2.5",
+                  "rounded-xl border px-3 py-2",
                   (totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0)
                     ? "border-rose-200 bg-rose-50/80"
-                    : "border-slate-100 bg-slate-50/80"
+                    : "border-emerald-100 bg-emerald-50/70"
                 )}
               >
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Meta</div>
                 <div
                   className={cn(
-                    "mt-0.5 text-base font-bold tabular-nums",
+                    "mt-0.5 text-lg font-bold tabular-nums",
                     (totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0)
                       ? "text-rose-800"
-                      : "text-slate-900"
+                      : "text-emerald-900"
                   )}
                 >
                   {fmtMoneyBR(totals?.targetPerKiloCents || 0)}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
-                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Pts milheiro</div>
-                <div className="mt-0.5 text-base font-bold tabular-nums text-slate-900">
-                  {Math.max(0, pointsForMilheiro(draft)).toLocaleString("pt-BR")}
-                </div>
-              </div>
             </div>
 
-            <p className="mt-2 text-[11px] text-slate-500">
-              Milheiro e meta usam os pontos dos itens desta compra na CIA.
-              A meta é o milheiro mais o markup (padrão R$ 2,00) e nunca fica abaixo do milheiro.
-              A caixa Vias Aéreas (padrão R$ 100,00) entra no custo total e no milheiro.
-              {remanescentePreview.remaining > 0
-                ? ` Custo do remanescente${
-                    remanescentePreview.activeNumero
-                      ? ` (${remanescentePreview.activeNumero})`
-                      : " (saldo atual)"
-                  } — ${fmtMoneyBR(remanescentePreview.cost)} — já entrou no subtotal.`
-                : ""}
-            </p>
+            <div className="mt-3 space-y-1.5 text-sm">
+              <Row label="Subtotal" value={fmtMoneyBR(totals?.subtotalCostCents || 0)} />
+              <Row label="Comissão" value={fmtMoneyBR(totals?.vendorCommissionCents || 0)} />
+              <Row label="Caixa Vias Aéreas" value={fmtMoneyBR(draft.caixaViasAereasCents || 0)} />
+              <Row
+                label="Pts no milheiro"
+                value={Math.max(0, pointsForMilheiro(draft)).toLocaleString("pt-BR")}
+                bold
+              />
+            </div>
+
+            {remanescentePreview.remaining > 0 && remanescentePreview.cost > 0 ? (
+              <p className="mt-3 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                Remanescente
+                {remanescentePreview.activeNumero ? ` (${remanescentePreview.activeNumero})` : " (saldo atual)"}:{" "}
+                {fmtMoneyBR(remanescentePreview.cost)} já no subtotal.
+              </p>
+            ) : null}
             {(totals?.targetPerKiloCents || 0) < (totals?.costPerKiloCents || 0) ? (
               <p className="mt-2 flex items-start gap-1.5 text-[12px] font-medium text-rose-700">
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
-                A meta não pode ficar abaixo do milheiro de compra (
-                {fmtMoneyBR(totals?.costPerKiloCents || 0)}). Ajuste o markup para zero ou mais.
+                A meta não pode ficar abaixo do milheiro ({fmtMoneyBR(totals?.costPerKiloCents || 0)}). Ajuste o
+                markup.
               </p>
             ) : null}
+            <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+              Milheiro e meta usam os pontos dos itens desta compra na CIA. Meta = milheiro + markup. A caixa Vias
+              Aéreas entra no custo e no milheiro.
+            </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs text-slate-500 shadow-sm">
+          <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-xs text-slate-500 shadow-sm">
             {saving ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" aria-hidden />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-400" aria-hidden />
             ) : (
-              <Sparkles className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
             )}
             <span>
-              {saving ? "Salvando alterações…" : "Autosave ativo (~0,65 s após editar)."}
+              {saving ? "Salvando alterações…" : "Salva sozinho ao editar."}
               {draft.status === "CLOSED" && !draft.finalizedAt
-                ? " Compra liberada: adicione itens neste ID; o milheiro recalcula no total."
+                ? " Liberada: novos itens entram neste ID."
                 : draft.finalizedAt
-                  ? " Compra finalizada (somente leitura)."
+                  ? " Finalizada (só leitura)."
                   : ""}
             </span>
           </div>
-        </div>
+        </aside>
       )}
+      </div>
+
+      {draft ? (
+        <div className="sticky bottom-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-4 py-2.5 text-sm shadow-lg backdrop-blur xl:hidden">
+          <span className="text-slate-600">
+            Total <b className="tabular-nums text-slate-900">{fmtMoneyBR(totals?.totalCostCents || 0)}</b>
+          </span>
+          <span className="text-slate-600">
+            Milheiro <b className="tabular-nums text-slate-900">{fmtMoneyBR(totals?.costPerKiloCents || 0)}</b>
+          </span>
+          <span className="text-slate-600">
+            Meta <b className="tabular-nums text-slate-900">{fmtMoneyBR(totals?.targetPerKiloCents || 0)}</b>
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
