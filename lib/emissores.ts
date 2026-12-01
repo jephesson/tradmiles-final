@@ -3,11 +3,9 @@ import { prisma } from "@/lib/prisma";
 /**
  * Emissores: só emitem. Cada um responde a um sócio (User.linkedSocioId).
  * - As vendas do emissor contam no bônus do sócio vinculado (o emissor não recebe bônus).
- * - O emissor recebe só C1 e C2; a taxa de embarque é paga com cartão de sócio ou da empresa.
+ * - O emissor recebe só C1 e C2; a taxa de embarque é paga com o cartão da Vias Aéreas (padrão)
+ *   ou de um sócio, se escolhido no cadastro.
  */
-
-/** Sócios cujo cartão padrão para os emissores é o da empresa (Vias Aéreas). */
-export const COMPANY_CARD_SOCIO_LOGINS = ["jephesson", "eduarda"];
 
 /** Quem pode ter emissor vinculado e ter o cartão usado por eles. */
 export const SOCIO_ROLES = ["admin", "staff"] as const;
@@ -29,20 +27,24 @@ export async function emissorSocioMap(team: string) {
   return new Map(rows.map((r) => [r.id, String(r.linkedSocioId)]));
 }
 
-/** Cartão padrão da taxa para quem está vinculado a esse sócio. */
+/**
+ * Cartão padrão da taxa de um emissor vinculado a esse sócio.
+ * Padrão de todos os emissores: cartão da Vias Aéreas. Só sem cartão da empresa cadastrado
+ * é que cai no cartão do sócio.
+ */
 export async function defaultCardForSocio(team: string, socioId: string) {
-  const socio = await prisma.user.findFirst({
-    where: { id: socioId, team },
-    select: { id: true, login: true, defaultFeeCardId: true },
-  });
-  if (!socio) return null;
-
   const company = await prisma.employeePaymentCard.findFirst({
     where: { team, isCompany: true },
     orderBy: [{ isDefaultBoarding: "desc" }, { createdAt: "asc" }],
     select: { id: true, userId: true, isCompany: true },
   });
-  if (COMPANY_CARD_SOCIO_LOGINS.includes(socio.login.toLowerCase())) return company;
+  if (company) return company;
+
+  const socio = await prisma.user.findFirst({
+    where: { id: socioId, team },
+    select: { id: true, login: true, defaultFeeCardId: true },
+  });
+  if (!socio) return null;
 
   if (socio.defaultFeeCardId) {
     const def = await prisma.employeePaymentCard.findFirst({
