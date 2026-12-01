@@ -23,7 +23,7 @@ export async function loadPendingSales(team: string) {
       cliente: { select: { nome: true } },
     },
     orderBy: { date: "desc" },
-    take: 120,
+    take: 600, // até 100 por cliente na busca de combinações
   });
 
   return rows.map((r) => ({

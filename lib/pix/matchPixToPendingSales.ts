@@ -105,8 +105,9 @@ function findClienteGroupedMatch(
 
 /** Diferença extra (centavos) em que outra combinação conta como "também bate". */
 const AMBIGUOUS_WINDOW_CENTS = 150;
-/** Até quantas pendências do mesmo cliente entram na busca (antes eram só as 12 mais novas). */
-const SUBSET_MAX_ITEMS = 26;
+/** Pendências do cliente que entram na busca: as dos últimos 5 dias, até 100 (as mais novas). */
+const SUBSET_MAX_ITEMS = 100;
+const SUBSET_WINDOW_DAYS = 5;
 
 type SubsetSearch = { best: PendingSaleLite[] | null; bestDiff: number; ambiguous: boolean };
 
@@ -120,7 +121,8 @@ function searchSubsets(
   tol = AMOUNT_CLOSE_CENTS,
   maxItems = SUBSET_MAX_ITEMS
 ): SubsetSearch {
-  let list = [...items];
+  const since = Date.now() - SUBSET_WINDOW_DAYS * 86_400_000;
+  let list = items.filter((s) => s.date.getTime() >= since);
   if (list.length > maxItems) {
     list = list.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, maxItems);
   }
@@ -131,14 +133,27 @@ function searchSubsets(
 
   const found: Array<{ idx: number[]; diff: number }> = [];
   let nodes = 0;
-  const NODE_LIMIT = 3_000_000;
+  const NODE_LIMIT = 4_000_000;
+  // Duas combinações já bem perto do Pix: é dúvida com certeza, não precisa procurar mais.
+  let closeHits = 0;
+  let stop = false;
   const picked: number[] = [];
 
   function walk(i: number, sum: number) {
-    if (++nodes > NODE_LIMIT || found.length > 200) return;
+    if (stop) return;
+    if (++nodes > NODE_LIMIT || found.length > 500) {
+      stop = true;
+      return;
+    }
     if (picked.length >= 2) {
       const diff = Math.abs(sum - target);
-      if (diff <= tol) found.push({ idx: [...picked], diff });
+      if (diff <= tol) {
+        found.push({ idx: [...picked], diff });
+        if (diff <= AMBIGUOUS_WINDOW_CENTS && ++closeHits >= 2) {
+          stop = true;
+          return;
+        }
+      }
     }
     if (i >= n) return;
     if (sum > target + tol) return;
@@ -150,10 +165,11 @@ function searchSubsets(
   }
   walk(0, 0);
 
-  if (!found.length) return { best: null, bestDiff: Number.POSITIVE_INFINITY, ambiguous: false };
+  if (!found.length) return { best: null, bestDiff: Number.POSITIVE_INFINITY, ambiguous: stop };
   found.sort((a, b) => a.diff - b.diff || b.idx.length - a.idx.length);
   const top = found[0]!;
-  const ambiguous = found.length > 1 && found[1]!.diff <= top.diff + AMBIGUOUS_WINDOW_CENTS;
+  // Parou antes de olhar tudo (muitas vendas): não dá para garantir que só essa combinação bate.
+  const ambiguous = stop || (found.length > 1 && found[1]!.diff <= top.diff + AMBIGUOUS_WINDOW_CENTS);
   return { best: top.idx.map((k) => list[k]!), bestDiff: top.diff, ambiguous };
 }
 
