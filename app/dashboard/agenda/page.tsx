@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Loader2,
+  Lock,
   Plus,
+  Trash2,
+  UserRound,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -123,15 +129,6 @@ function todayISOBrLocal() {
   const n = new Date();
   return isoFromYMD(n.getFullYear(), n.getMonth() + 1, n.getDate());
 }
-function maskBRDate(v: string) {
-  const digits = (v || "").replace(/\D/g, "").slice(0, 8);
-  const d = digits.slice(0, 2);
-  const m = digits.slice(2, 4);
-  const y = digits.slice(4, 8);
-  const parts = [d, m, y].filter(Boolean);
-  return parts.join("/").slice(0, 10);
-}
-
 const WEEKDAY_SHORT = ["D", "S", "T", "Q", "Q", "S", "S"];
 const WEEKDAY_LONG = [
   "Domingo",
@@ -148,35 +145,42 @@ function EventChip({
   memberColor,
   onPick,
   compact,
+  mine,
+  name,
 }: {
   ev: AgendaEvent;
   memberColor: Map<string, string>;
   onPick: (ev: AgendaEvent) => void;
   compact?: boolean;
+  mine?: boolean;
+  name?: string;
 }) {
-  const color = memberColor.get(ev.user.id) || "#111827";
-  const bg = ev.type === "ABSENCE" ? "rgba(239,68,68,0.10)" : hexToRgba(color, 0.14);
-  const bd = ev.type === "ABSENCE" ? "#EF4444" : color;
-  const label =
-    ev.type === "ABSENCE"
-      ? `Ausência · ${ev.user.name}`
-      : `${ev.startHHMM}–${ev.endHHMM} · ${ev.user.name}`;
+  const color = ev.type === "ABSENCE" ? "#EF4444" : memberColor.get(ev.user.id) || "#111827";
+  const who = mine ? "Você" : name || ev.user.name;
+  const allDay = ev.startMin === 0 && ev.endMin === 1440;
+  const time = ev.type === "ABSENCE" && allDay ? "Dia todo" : `${ev.startHHMM}–${ev.endHHMM}`;
+  const full = `${ev.type === "ABSENCE" ? "Ausência · " : ""}${time} · ${ev.user.name}`;
   return (
     <button
       type="button"
       className={cn(
-        "w-full rounded-lg border text-left font-medium leading-tight shadow-sm transition hover:brightness-[0.98]",
-        compact ? "px-1.5 py-1 text-[10px] sm:text-[11px]" : "px-3 py-2 text-sm"
+        "flex w-full items-center gap-1.5 rounded-md text-left leading-tight transition hover:brightness-95",
+        compact ? "px-1.5 py-1 text-[11px]" : "px-2.5 py-1.5 text-sm",
+        mine && ev.type !== "ABSENCE" ? "font-semibold ring-1 ring-teal-500" : "font-medium"
       )}
-      style={{ backgroundColor: bg, borderColor: bd }}
+      style={{ backgroundColor: hexToRgba(color, ev.type === "ABSENCE" ? 0.12 : 0.16), borderLeft: `3px solid ${color}` }}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
         onPick(ev);
       }}
-      title={ev.note ? `${label}\n\n${ev.note}` : label}
+      title={ev.note ? `${full}\n\n${ev.note}` : full}
     >
-      <div className={compact ? "truncate" : ""}>{label}</div>
+      <span className="min-w-0 truncate">
+        {ev.type === "ABSENCE" ? <span className="text-red-700">Falta · </span> : null}
+        <span className="tabular-nums text-slate-600">{time}</span>{" "}
+        <span className="text-slate-900">{who}</span>
+      </span>
     </button>
   );
 }
@@ -253,11 +257,13 @@ export default function AgendaPage() {
     const [mm, yyyy] = mesBR.split("/").map(Number);
     const dt = new Date(yyyy, mm - 2, 1);
     setMesBR(brMonthFromDate(dt));
+    setSelectedISO(isoFromYMD(dt.getFullYear(), dt.getMonth() + 1, 1));
   }
   function nextMonth() {
     const [mm, yyyy] = mesBR.split("/").map(Number);
     const dt = new Date(yyyy, mm, 1);
     setMesBR(brMonthFromDate(dt));
+    setSelectedISO(isoFromYMD(dt.getFullYear(), dt.getMonth() + 1, 1));
   }
 
   const eventsByISO = useMemo(() => {
@@ -338,6 +344,13 @@ export default function AgendaPage() {
     setFormDateBR(brFromISO(selectedISO));
   }, [selectedISO]);
 
+  // semana/dia andando para outro mês: carrega aquele mês
+  useEffect(() => {
+    const m = selectedISO.slice(0, 7);
+    if (m !== ym) setMesBR(`${m.slice(5, 7)}/${m.slice(0, 4)}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedISO]);
+
   const viewedFill =
     fill?.current.ym === ym ? fill.current : fill?.next.ym === ym ? fill.next : null;
   const canFillView = viewedFill ? viewedFill.openForYou : false;
@@ -360,23 +373,25 @@ export default function AgendaPage() {
     }
   }
 
-  function openCreate(dateISO: string) {
-    if (!canFillView) {
-      alert(
-        viewedFill && !viewedFill.openForTeam
-          ? "Preenchimento bloqueado neste mês."
-          : "Cadastro ainda não liberado para este mês."
-      );
+  function fillOpenFor(iso: string) {
+    const m = iso.slice(0, 7);
+    const f = fill?.current.ym === m ? fill.current : fill?.next.ym === m ? fill.next : null;
+    return !!f?.openForYou;
+  }
+
+  function openCreate(dateISO: string, pre?: { kind?: ShiftKind; start?: string; end?: string }) {
+    if (!fillOpenFor(dateISO)) {
+      alert("O cadastro deste mês não está liberado.");
       return;
     }
     setSelectedISO(dateISO);
     setFormDateBR(brFromISO(dateISO));
     setFormType("SHIFT");
     setFormAllDay(false);
-    setFormShift("MANHA");
-    setFormStart("08:00");
-    setFormEnd("13:00");
     setFormNote("");
+    applyShift(pre?.kind || "MANHA");
+    if (pre?.start) setFormStart(pre.start);
+    if (pre?.end) setFormEnd(pre.end);
     setModalOpen(true);
   }
 
@@ -483,38 +498,111 @@ export default function AgendaPage() {
     [gaps, todayIso, alertEndIso]
   );
 
+  const shortName = useMemo(() => {
+    const firsts = new Map<string, number>();
+    for (const m of members) {
+      const f = (m.name || m.login).trim().split(/\s+/)[0] || m.login;
+      firsts.set(f, (firsts.get(f) || 0) + 1);
+    }
+    return (u: { name: string; login: string }) => {
+      const parts = (u.name || u.login).trim().split(/\s+/);
+      const f = parts[0] || u.login;
+      if ((firsts.get(f) || 0) > 1 && parts[1]) return `${f} ${parts[1][0]}.`;
+      return f;
+    };
+  }, [members]);
+
+  const myUpcoming = useMemo(
+    () =>
+      events
+        .filter((e) => e.user.id === meId && e.dateISO >= todayIso)
+        .sort((a, b) => (a.dateISO === b.dateISO ? a.startMin - b.startMin : a.dateISO < b.dateISO ? -1 : 1))
+        .slice(0, 6),
+    [events, meId, todayIso]
+  );
+  const myMonthMinutes = useMemo(
+    () =>
+      events
+        .filter((e) => e.user.id === meId && e.type === "SHIFT" && e.dateISO.startsWith(ym))
+        .reduce((acc, e) => acc + (e.endMin - e.startMin), 0),
+    [events, meId, ym]
+  );
+  const monthTitle = useMemo(() => {
+    const [y, m] = ym.split("-").map(Number);
+    const name = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("pt-BR", {
+      month: "long",
+      timeZone: "UTC",
+    });
+    return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${y}`;
+  }, [ym]);
+  const isCurrentMonth = ym === todayIso.slice(0, 7);
+
+  function goToday() {
+    setMesBR(brMonthFromDate(new Date()));
+    setSelectedISO(todayIso);
+  }
+
+  function holidayFor(iso: string): AgendaHoliday | null {
+    const h = holidayByISO.get(iso);
+    if (h) return h;
+    const name = officialHolidayName(iso);
+    return name ? { dateISO: iso, dateBR: brFromISO(iso), name, validated: false } : null;
+  }
+
+  const fillNotice =
+    viewedFill && !viewedFill.openForYou
+      ? viewedFill.openForTeam
+        ? null
+        : `Cadastro de ${viewedFill.label} bloqueado pelo admin. Você ainda vê a agenda, mas não pode marcar horários.`
+      : !viewedFill
+        ? "Este mês não está aberto para cadastro (só o mês atual e o próximo)."
+        : null;
+
+  const activeIsMine = !!activeEvent && activeEvent.user.id === meId;
+  const canRemoveActive = !!activeEvent && (activeIsMine || isAdmin);
+
   return (
-    <div className="min-h-0 space-y-4 bg-gradient-to-b from-slate-50/80 to-white sm:space-y-6 sm:p-0 lg:p-0">
-      {/* Header */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-sm shadow-slate-200/40 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-5">
+    <div className="min-h-0 space-y-4 sm:space-y-5">
+      {/* Cabeçalho */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-            onClick={prevMonth}
-            aria-label="Mês anterior"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <div className="flex min-w-0 items-center gap-2 px-1">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-50 ring-1 ring-teal-100">
-              <Clock className="h-4 w-4 text-teal-700" aria-hidden />
-            </div>
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Agenda da equipe
-              </div>
-              <div className="text-lg font-bold tracking-tight text-slate-900">{mesBR}</div>
-            </div>
+          <div className="mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 ring-1 ring-teal-100">
+            <CalendarDays className="h-5 w-5 text-teal-700" aria-hidden />
           </div>
-          <button
-            type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-            onClick={nextMonth}
-            aria-label="Próximo mês"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
+          <div className="mr-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Agenda da equipe</div>
+            <div className="text-lg font-bold tracking-tight text-slate-900">{monthTitle}</div>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50"
+              onClick={prevMonth}
+              aria-label="Mês anterior"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              className={cn(
+                "h-9 rounded-xl border px-3 text-sm font-semibold transition",
+                isCurrentMonth && selectedISO === todayIso
+                  ? "border-slate-200 bg-slate-50 text-slate-500"
+                  : "border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+              )}
+              onClick={goToday}
+            >
+              Hoje
+            </button>
+            <button
+              type="button"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50"
+              onClick={nextMonth}
+              aria-label="Próximo mês"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
           {loading && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -523,7 +611,7 @@ export default function AgendaPage() {
           )}
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="inline-flex w-full rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 sm:w-auto">
             {(
               [
@@ -536,7 +624,7 @@ export default function AgendaPage() {
                 key={k}
                 type="button"
                 className={cn(
-                  "flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition sm:flex-none sm:px-3.5",
+                  "flex-1 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition sm:flex-none",
                   view === k
                     ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80"
                     : "text-slate-600 hover:text-slate-900"
@@ -547,472 +635,379 @@ export default function AgendaPage() {
               </button>
             ))}
           </div>
-
           <button
             type="button"
             disabled={!canFillView}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => openCreate(selectedISO)}
           >
             <Plus className="h-4 w-4" aria-hidden />
-            Cadastrar
+            Marcar meu horário
           </button>
         </div>
       </div>
 
+      {fillNotice ? (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
+          {fillNotice}
+        </div>
+      ) : null}
+
       <AgendaSwapPanel />
 
-      {fill ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Preenchimento
-          </div>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Este mês e o próximo. Sem trava do admin, o próximo abre 10 dias antes do dia 1.
-            {fill.canToggle ? " Você libera ou bloqueia para a equipe; admin ainda cadastra." : ""}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {[fill.current, fill.next].map((m) => {
-              const teamOpen = m.openForTeam;
-              const busy = fillBusy === m.ym;
-              return (
-                <div
-                  key={m.ym}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl border px-3 py-2",
-                    teamOpen ? "border-emerald-200 bg-emerald-50/70" : "border-amber-200 bg-amber-50/80"
-                  )}
-                >
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">{m.label}</div>
-                    <div className="text-[11px] text-slate-600">
-                      {teamOpen ? "Liberado para a equipe" : "Bloqueado para a equipe"}
-                    </div>
-                  </div>
-                  {fill.canToggle ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setMonthLocked(m.ym, teamOpen)}
-                      className={cn(
-                        "rounded-lg px-2.5 py-1 text-xs font-semibold disabled:opacity-60",
-                        teamOpen
-                          ? "border border-amber-300 bg-white text-amber-900 hover:bg-amber-50"
-                          : "border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-50"
-                      )}
-                    >
-                      {busy ? "…" : teamOpen ? "Bloquear" : "Liberar"}
-                    </button>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
-
-      {alertGaps.length > 0 ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 shadow-sm">
-          <div className="font-semibold">Alerta: intervalos de horário vagos (próximos 7 dias)</div>
-          <p className="mt-0.5 text-xs text-amber-800">
-            Horários ainda sem ninguém escalado. Qualquer pessoa da equipe pode preencher.
-          </p>
-          <ul className="mt-2 max-h-56 space-y-0.5 overflow-y-auto text-xs [scrollbar-width:thin]">
-            {alertGaps.map((g, i) => (
-              <li key={`${g.dateISO}-${g.kind}-${g.startHHMM}-${i}`}>
-                {g.dateBR} · {g.label} · {g.startHHMM}–{g.endHHMM}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {/* Cores por funcionário */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm shadow-slate-200/30 sm:p-5">
-        <div className="text-sm font-semibold text-slate-900">Cores na agenda</div>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Cada pessoa aparece nos blocos com a cor escolhida. Clique no seletor para ajustar.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {members.map((m) => (
-            <div
-              key={m.id}
-              className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 pr-2 shadow-sm"
-            >
-              <span
-                className="h-3 w-3 shrink-0 rounded-full ring-2 ring-white shadow-sm"
-                style={{ backgroundColor: m.colorHex }}
-              />
-              <span className="max-w-[200px] truncate text-sm font-medium text-slate-800">{m.name}</span>
-              <input
-                type="color"
-                value={m.colorHex}
-                onChange={(e) => setColor(m.id, e.target.value)}
-                className="ml-1 h-8 w-10 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-white p-0.5"
-                title="Alterar cor"
-              />
+      {/* Resumo: meus turnos + vagas */}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <UserRound className="h-4 w-4 text-teal-700" aria-hidden />
+                Meus próximos horários
+              </div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Clique para ver detalhes ou pedir troca.
+              </p>
             </div>
-          ))}
-        </div>
+            <div className="text-right">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">No mês</div>
+              <div className="text-sm font-bold tabular-nums text-slate-900">{fmtHours(myMonthMinutes)}</div>
+            </div>
+          </div>
+          {myUpcoming.length ? (
+            <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+              {myUpcoming.map((ev) => (
+                <li key={ev.id}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveEvent(ev)}
+                    className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-left transition hover:border-teal-300 hover:bg-teal-50/50"
+                  >
+                    <span
+                      className="h-8 w-1 shrink-0 rounded-full"
+                      style={{ backgroundColor: ev.type === "ABSENCE" ? "#EF4444" : memberColor.get(ev.user.id) || "#0f766e" }}
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-slate-500">
+                        {ev.dateISO === todayIso ? "Hoje" : WEEKDAY_LONG[weekdaySunIndexUTC(ev.dateISO)]} ·{" "}
+                        {ev.dateBR.slice(0, 5)}
+                      </span>
+                      <span className="block text-sm font-bold tabular-nums text-slate-900">
+                        {ev.type === "ABSENCE"
+                          ? ev.startMin === 0 && ev.endMin === 1440
+                            ? "Ausência · dia inteiro"
+                            : `Ausência · ${ev.startHHMM}–${ev.endHHMM}`
+                          : `${ev.startHHMM}–${ev.endHHMM} · ${shiftLabel(ev)}`}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-sm text-slate-500">
+              Você não tem horários marcados {isCurrentMonth ? "daqui pra frente" : "neste período"}.
+            </p>
+          )}
+        </section>
+
+        <section
+          className={cn(
+            "rounded-2xl border p-4 shadow-sm",
+            alertGaps.length ? "border-amber-200 bg-amber-50/70" : "border-emerald-200 bg-emerald-50/60"
+          )}
+        >
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+            {alertGaps.length ? (
+              <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden />
+            ) : (
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+            )}
+            {alertGaps.length ? `Horários sem ninguém (próximos 7 dias): ${alertGaps.length}` : "Próximos 7 dias cobertos"}
+          </div>
+          <p className="mt-0.5 text-xs text-slate-600">
+            {alertGaps.length
+              ? "Qualquer pessoa da equipe pode pegar. Clique em um horário para se escalar."
+              : "Todos os turnos da semana já têm alguém escalado."}
+          </p>
+          {alertGaps.length ? (
+            <ul className="mt-3 grid max-h-48 gap-1.5 overflow-y-auto sm:grid-cols-2 [scrollbar-width:thin]">
+              {alertGaps.map((g, i) => (
+                <li key={`${g.dateISO}-${g.kind}-${g.startHHMM}-${i}`}>
+                  <button
+                    type="button"
+                    disabled={!fillOpenFor(g.dateISO)}
+                    onClick={() => openCreate(g.dateISO, { kind: g.kind, start: g.startHHMM, end: g.endHHMM })}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-dashed border-amber-300 bg-white px-3 py-2 text-left transition hover:border-amber-400 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-amber-800">
+                        {g.dateISO === todayIso ? "Hoje" : WEEKDAY_LONG[weekdaySunIndexUTC(g.dateISO)]} ·{" "}
+                        {g.dateBR.slice(0, 5)} · {g.label}
+                      </span>
+                      <span className="block text-sm font-bold tabular-nums text-slate-900">
+                        {g.startHHMM}–{g.endHHMM}
+                      </span>
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-[11px] font-bold text-white">
+                      <Plus className="h-3 w-3" /> Pegar
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
       </div>
 
-      {/* Views */}
+      {/* Calendário */}
       {view === "MES" && (
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm shadow-slate-200/30 sm:p-5">
-          <p className="mb-3 hidden text-xs text-slate-500 lg:block">
-            Fim de semana em lilás (C1 +50% automático). Feriado em azul: só valida em dia útil — sábado/domingo já entra no fim de semana, sem dobrar.
-          </p>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm sm:p-4">
+          <Legend />
 
-          <div className="grid grid-cols-7 gap-1 pb-2 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">
+          {/* Celular: mini calendário + lista do dia */}
+          <div className="grid grid-cols-7 gap-1 pb-2 pt-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:hidden">
             {WEEKDAY_SHORT.map((d, i) => (
               <div key={`${d}-${i}`}>{d}</div>
             ))}
           </div>
           <div className="grid grid-cols-7 gap-1 lg:hidden">
             {monthDays.map((c, idx) => {
-              if (!c.iso) {
-                return <div key={idx} className="min-h-11" />;
-              }
+              if (!c.iso) return <div key={idx} className="min-h-12" />;
               const dayEvents = eventsByISO.get(c.iso) || [];
               const dayGaps = gapsByISO.get(c.iso) || [];
               const isSelected = selectedISO === c.iso;
               const isToday = c.iso === todayIso;
               const weekend = isWeekendISO(c.iso);
-              const holiday =
-                holidayByISO.get(c.iso) ||
-                (officialHolidayName(c.iso)
-                  ? {
-                      dateISO: c.iso,
-                      dateBR: brFromISO(c.iso),
-                      name: officialHolidayName(c.iso),
-                      validated: false,
-                    }
-                  : null);
+              const holiday = holidayFor(c.iso);
+              const mine = dayEvents.some((e) => e.user.id === meId);
               return (
                 <button
                   key={c.iso}
                   type="button"
                   onClick={() => setSelectedISO(c.iso!)}
                   className={cn(
-                    "flex min-h-11 flex-col items-center justify-center rounded-xl px-0.5 py-1 text-xs font-bold tabular-nums",
-                    holiday
-                      ? "bg-sky-100 text-sky-950"
-                      : weekend
-                        ? "bg-violet-50 text-violet-950"
-                        : "text-slate-800",
-                    isSelected && "ring-2 ring-teal-500 ring-offset-1",
-                    isToday && !isSelected && "bg-teal-600 text-white"
+                    "relative flex min-h-12 flex-col items-center justify-center rounded-xl px-0.5 py-1 text-xs font-bold tabular-nums",
+                    holiday ? "bg-sky-100 text-sky-950" : weekend ? "bg-violet-50 text-violet-950" : "text-slate-800",
+                    isToday && "bg-teal-600 text-white",
+                    isSelected && "ring-2 ring-teal-500 ring-offset-1"
                   )}
                 >
                   {c.day}
-                  <span className="mt-0.5 flex h-1.5 items-center justify-center gap-0.5">
-                    {dayEvents.slice(0, 3).map((ev) => (
-                      <span
-                        key={ev.id}
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{
-                          backgroundColor:
-                            ev.type === "ABSENCE"
-                              ? "#EF4444"
-                              : memberColor.get(ev.user.id) || "#0f766e",
-                        }}
-                      />
-                    ))}
-                    {dayGaps.length > 0 && dayEvents.length < 3 ? (
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                    ) : null}
+                  <span className="mt-1 flex h-1.5 items-center justify-center gap-0.5">
+                    {mine ? <span className="h-1.5 w-1.5 rounded-full bg-teal-500 ring-1 ring-white" /> : null}
+                    {dayGaps.length > 0 ? <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> : null}
                   </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 lg:hidden">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  {WEEKDAY_LONG[weekdaySunIndexUTC(selectedISO)]}
-                </div>
-                <div className="text-base font-bold text-slate-900">
-                  {brFromISO(selectedISO)}
-                  {selectedISO === todayIso ? " · hoje" : ""}
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={!canFillView}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-slate-900 px-3 text-xs font-semibold text-white disabled:opacity-40"
-                onClick={() => openCreate(selectedISO)}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Cadastrar
-              </button>
-            </div>
-            {(() => {
-              const holiday =
-                holidayByISO.get(selectedISO) ||
-                (officialHolidayName(selectedISO)
-                  ? {
-                      dateISO: selectedISO,
-                      dateBR: brFromISO(selectedISO),
-                      name: officialHolidayName(selectedISO)!,
-                      validated: false,
-                    }
-                  : null);
-              const dayEvents = eventsByISO.get(selectedISO) || [];
-              const dayGaps = gapsByISO.get(selectedISO) || [];
-              return (
-                <div className="mt-3 space-y-1.5">
-                  {holiday ? (
-                    <div className="rounded-lg bg-sky-100 px-2.5 py-1.5 text-xs font-semibold text-sky-950">
-                      {holiday.name}
-                      {holiday.validated ? " · C1 +50%" : ""}
-                    </div>
-                  ) : null}
-                  {dayEvents.map((ev) => (
-                    <EventChip
-                      key={ev.id}
-                      ev={ev}
-                      memberColor={memberColor}
-                      onPick={setActiveEvent}
-                    />
-                  ))}
-                  {dayGaps.map((g, i) => (
-                    <div
-                      key={`${g.kind}-${g.startHHMM}-${i}`}
-                      className="rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-900"
-                    >
-                      Vago {g.label} {g.startHHMM}–{g.endHHMM}
-                    </div>
-                  ))}
-                  {!holiday && !dayEvents.length && !dayGaps.length ? (
-                    <p className="py-2 text-center text-xs text-slate-500">
-                      Nada neste dia.
-                    </p>
-                  ) : null}
-                </div>
-              );
-            })()}
+          <div className="mt-3 lg:hidden">
+            <DayPanel
+              iso={selectedISO}
+              todayIso={todayIso}
+              holiday={holidayFor(selectedISO)}
+              events={eventsByISO.get(selectedISO) || []}
+              gaps={gapsByISO.get(selectedISO) || []}
+              memberColor={memberColor}
+              meId={meId}
+              shortName={shortName}
+              canFill={fillOpenFor(selectedISO)}
+              onPick={setActiveEvent}
+              onCreate={(pre) => openCreate(selectedISO, pre)}
+            />
           </div>
 
-          <div className="hidden grid-cols-7 gap-1.5 pb-3 text-center text-[11px] font-bold uppercase tracking-wider text-slate-400 lg:grid lg:gap-2 lg:text-xs">
-            <div>Dom</div>
-            <div>Seg</div>
-            <div>Ter</div>
-            <div>Qua</div>
-            <div>Qui</div>
-            <div>Sex</div>
-            <div>Sáb</div>
+          {/* Computador: mês inteiro */}
+          <div className="hidden grid-cols-7 gap-2 pb-2 pt-3 text-center text-xs font-bold uppercase tracking-wider text-slate-400 lg:grid">
+            {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
+              <div key={d}>{d}</div>
+            ))}
           </div>
-
-          <div className="hidden grid-cols-7 gap-1.5 lg:grid lg:gap-2">
+          <div className="hidden grid-cols-7 gap-2 lg:grid">
             {monthDays.map((c, idx) => {
               if (!c.iso) {
-                return (
-                  <div
-                    key={idx}
-                    className="min-h-[9.5rem] rounded-xl bg-slate-50/40 sm:min-h-[11rem]"
-                  />
-                );
+                if (idx >= 35 && monthDays.slice(35).every((x) => !x.iso)) return null;
+                return <div key={idx} className="min-h-[8.5rem] rounded-xl bg-slate-50/50" />;
               }
-
               const dayEvents = eventsByISO.get(c.iso) || [];
               const dayGaps = gapsByISO.get(c.iso) || [];
               const isSelected = selectedISO === c.iso;
               const isToday = c.iso === todayIso;
+              const isPast = c.iso < todayIso;
               const weekend = isWeekendISO(c.iso);
-              const holiday = holidayByISO.get(c.iso!) || (officialHolidayName(c.iso!)
-                ? { dateISO: c.iso!, dateBR: brFromISO(c.iso!), name: officialHolidayName(c.iso!), validated: false }
-                : null);
+              const holiday = holidayFor(c.iso);
+              const canFillDay = fillOpenFor(c.iso) && !isPast;
 
               return (
                 <div
                   key={c.iso}
                   className={cn(
-                    "flex min-h-[9.5rem] flex-col rounded-xl border p-1.5 shadow-sm transition sm:min-h-[11rem] sm:p-2",
-                    "cursor-pointer hover:border-slate-300",
+                    "group flex min-h-[8.5rem] cursor-pointer flex-col rounded-xl border p-1.5 transition",
                     holiday
-                      ? "border-sky-300 bg-sky-100/90 hover:bg-sky-100"
+                      ? "border-sky-200 bg-sky-50"
                       : weekend
-                      ? "border-violet-200/90 bg-violet-50/80 hover:bg-violet-50"
-                      : "border-slate-200/70 bg-white hover:bg-slate-50/40",
-                    isSelected && "ring-2 ring-teal-500/90 ring-offset-2 ring-offset-white",
-                    isToday && !isSelected && !weekend && !holiday && "border-teal-200/80 bg-teal-50/30"
+                        ? "border-violet-100 bg-violet-50/60"
+                        : "border-slate-200/80 bg-white",
+                    isPast && "opacity-60 hover:opacity-100",
+                    isToday && "border-teal-400 ring-1 ring-teal-400",
+                    isSelected && !isToday && "ring-2 ring-slate-300"
                   )}
                   onClick={() => setSelectedISO(c.iso!)}
+                  onDoubleClick={() => {
+                    setSelectedISO(c.iso!);
+                    setView("DIA");
+                  }}
                 >
-                  <div className="mb-1 flex items-center justify-between gap-1">
-                    <div
+                  <div className="mb-1 flex items-center justify-between gap-1 px-0.5">
+                    <span
                       className={cn(
-                        "flex h-6 min-w-[1.5rem] items-center justify-center rounded-lg text-xs font-bold tabular-nums",
+                        "flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-1 text-xs font-bold tabular-nums",
                         isToday ? "bg-teal-600 text-white" : holiday ? "text-sky-900" : "text-slate-700"
                       )}
                     >
                       {c.day}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canFillView}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-slate-200/80 bg-white text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        openCreate(c.iso!);
-                      }}
-                      aria-label="Novo registro neste dia"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
+                    </span>
+                    {canFillDay ? (
+                      <button
+                        type="button"
+                        className="inline-flex h-6 items-center gap-0.5 rounded-lg px-1.5 text-[11px] font-semibold text-teal-700 opacity-0 transition hover:bg-teal-50 group-hover:opacity-100"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCreate(c.iso!);
+                        }}
+                        aria-label="Marcar horário neste dia"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Marcar
+                      </button>
+                    ) : null}
                   </div>
 
                   <div className="min-h-0 flex-1 space-y-1 overflow-y-auto [scrollbar-width:thin]">
                     {holiday ? (
-                      <div className="space-y-1">
-                        <div
-                          className="truncate rounded bg-sky-200/80 px-1 py-0.5 text-[10px] font-semibold text-sky-950"
-                          title={holiday.name}
-                        >
+                      <div className="rounded-md bg-sky-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-sky-950" title={holiday.name}>
+                        <div className="truncate">
                           {holiday.name}
-                          {weekend
-                            ? " · C1 no fim de semana"
-                            : holiday.validated
-                              ? " · C1 +50%"
-                              : ""}
+                          {weekend ? "" : holiday.validated ? " · C1 +50%" : ""}
                         </div>
-                        {weekend ? (
-                          <div className="text-[10px] font-medium text-sky-800/80">
-                            Não valida — já vale o sábado/domingo
-                          </div>
-                        ) : canValidateHolidays ? (
+                        {!weekend && canValidateHolidays ? (
                           <button
                             type="button"
-                            className="w-full rounded border border-sky-400/80 bg-white px-1 py-0.5 text-[10px] font-semibold text-sky-900 hover:bg-sky-50"
+                            className="mt-0.5 w-full rounded border border-sky-400/80 bg-white px-1 py-0.5 text-[10px] font-semibold text-sky-900 hover:bg-sky-50"
                             onClick={(e) => {
-                              e.preventDefault();
                               e.stopPropagation();
                               toggleHoliday(c.iso!, !holiday.validated);
                             }}
                           >
                             {holiday.validated ? "Remover validação" : "Validar C1 +50%"}
                           </button>
-                        ) : holiday.validated ? null : (
-                          <div className="text-[10px] font-medium text-sky-800/80">Aguardando admin</div>
-                        )}
+                        ) : null}
                       </div>
                     ) : null}
-                    {dayEvents.map((ev) => {
-                      const color = memberColor.get(ev.user.id) || "#111827";
-                      const bg = ev.type === "ABSENCE" ? "rgba(239,68,68,0.10)" : hexToRgba(color, 0.14);
-                      const bd = ev.type === "ABSENCE" ? "#EF4444" : color;
-
-                      const label =
-                        ev.type === "ABSENCE"
-                          ? `Ausência • ${ev.user.name}`
-                          : `${ev.startHHMM}-${ev.endHHMM} • ${ev.user.name}`;
-
-                      return (
-                        <button
-                          key={ev.id}
-                          type="button"
-                          className="w-full rounded-lg border px-1.5 py-1 text-left text-[10px] font-medium leading-tight shadow-sm transition hover:brightness-[0.98] sm:text-[11px]"
-                          style={{ backgroundColor: bg, borderColor: bd }}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setActiveEvent(ev);
-                          }}
-                          title={ev.note ? `${label}\n\n${ev.note}` : label}
-                        >
-                          <div className="truncate">{label}</div>
-                        </button>
-                      );
-                    })}
-
+                    {dayEvents.map((ev) => (
+                      <EventChip
+                        key={ev.id}
+                        ev={ev}
+                        memberColor={memberColor}
+                        onPick={setActiveEvent}
+                        compact
+                        mine={ev.user.id === meId}
+                        name={shortName(ev.user)}
+                      />
+                    ))}
                     {dayGaps.map((g, i) => (
-                      <div
+                      <button
                         key={`${g.kind}-${g.startHHMM}-${i}`}
-                        className="truncate rounded bg-amber-100/90 px-1 py-0.5 text-[10px] font-semibold text-amber-900"
-                        title={`${g.label} ${g.startHHMM}–${g.endHHMM}`}
+                        type="button"
+                        disabled={!canFillDay}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCreate(c.iso!, { kind: g.kind, start: g.startHHMM, end: g.endHHMM });
+                        }}
+                        className="flex w-full items-center gap-1 rounded-md border border-dashed border-amber-300 bg-amber-50 px-1.5 py-0.5 text-left text-[10px] font-semibold text-amber-900 transition enabled:hover:bg-amber-100 disabled:cursor-default"
+                        title={canFillDay ? "Clique para pegar este horário" : `${g.label} ${g.startHHMM}–${g.endHHMM}`}
                       >
-                        Vago {g.label} {g.startHHMM}–{g.endHHMM}
-                      </div>
+                        <Plus className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          Vago {g.startHHMM.slice(0, 5)}–{g.endHHMM.slice(0, 5)}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 </div>
               );
             })}
           </div>
+          <p className="mt-3 hidden text-[11px] text-slate-500 lg:block">
+            Dica: passe o mouse no dia e clique em “Marcar”, ou clique num horário vago para pegá-lo. Dois cliques no dia abrem a visão do dia.
+          </p>
         </div>
       )}
 
       {view !== "MES" && (
-        <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm shadow-slate-200/30 sm:p-5">
+        <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                {view === "SEMANA" ? "Visão semanal" : "Visão diária"}
-              </div>
-              <div className="text-base font-bold text-slate-900">
-                {view === "SEMANA"
-                  ? `Semana que contém ${brFromISO(selectedISO)}`
-                  : brFromISO(selectedISO)}
-              </div>
-              {view === "DIA" && holidayByISO.get(selectedISO) ? (
-                <div className="mt-1 text-xs font-semibold text-sky-800">
-                  Feriado: {holidayByISO.get(selectedISO)!.name}
-                  {isWeekendISO(selectedISO)
-                    ? " · C1 já no sábado/domingo (não valida)"
-                    : holidayByISO.get(selectedISO)!.validated
-                      ? " · C1 +50% validado"
-                      : " · aguardando validação"}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                onClick={() => setSelectedISO(addDaysISO(selectedISO, view === "SEMANA" ? -7 : -1))}
+                aria-label="Anterior"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  {view === "SEMANA" ? "Semana" : WEEKDAY_LONG[weekdaySunIndexUTC(selectedISO)]}
                 </div>
-              ) : null}
+                <div className="text-base font-bold text-slate-900">
+                  {view === "SEMANA" ? weekRangeLabel(selectedISO) : brFromISO(selectedISO)}
+                  {view === "DIA" && selectedISO === todayIso ? " · hoje" : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                onClick={() => setSelectedISO(addDaysISO(selectedISO, view === "SEMANA" ? 7 : 1))}
+                aria-label="Próximo"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {view === "DIA" &&
-              canValidateHolidays &&
-              holidayByISO.get(selectedISO) &&
-              !isWeekendISO(selectedISO) ? (
-                <button
-                  type="button"
-                  className="inline-flex items-center justify-center rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-sm font-semibold text-sky-900 transition hover:bg-sky-100"
-                  onClick={() =>
-                    toggleHoliday(selectedISO, !holidayByISO.get(selectedISO)!.validated)
-                  }
-                >
-                  {holidayByISO.get(selectedISO)!.validated ? "Remover validação" : "Validar C1 +50%"}
-                </button>
-              ) : null}
-            <button
-              type="button"
-              disabled={!canFillView}
-              className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
-              onClick={() => openCreate(selectedISO)}
-            >
-              <Plus className="h-4 w-4" aria-hidden />
-              Cadastrar
-            </button>
-            </div>
+            <Legend />
           </div>
 
-          {/* MVP: lista por dia (semana) ou lista do dia */}
           {view === "DIA" ? (
-            <DayHourGrid
+            <DayPanel
               iso={selectedISO}
+              todayIso={todayIso}
+              holiday={holidayFor(selectedISO)}
               events={eventsByISO.get(selectedISO) || []}
               gaps={gapsByISO.get(selectedISO) || []}
               memberColor={memberColor}
-              holiday={!!holidayByISO.get(selectedISO)}
-              onPick={(ev) => setActiveEvent(ev)}
+              meId={meId}
+              shortName={shortName}
+              canFill={fillOpenFor(selectedISO)}
+              onPick={setActiveEvent}
+              onCreate={(pre) => openCreate(selectedISO, pre)}
+              canValidateHolidays={canValidateHolidays}
+              onToggleHoliday={(v) => toggleHoliday(selectedISO, v)}
+              large
             />
           ) : (
             <WeekHourGrid
               selectedISO={selectedISO}
+              todayIso={todayIso}
               eventsByISO={eventsByISO}
               gapsByISO={gapsByISO}
               memberColor={memberColor}
-              holidayByISO={holidayByISO}
+              holidayFor={holidayFor}
+              meId={meId}
+              shortName={shortName}
+              fillOpenFor={fillOpenFor}
               onPick={(ev) => setActiveEvent(ev)}
+              onCreate={(iso, pre) => openCreate(iso, pre)}
               onJump={(iso) => {
                 setSelectedISO(iso);
                 setView("DIA");
@@ -1022,14 +1017,118 @@ export default function AgendaPage() {
         </div>
       )}
 
+      {/* Equipe, cores e liberação do mês */}
+      <details className="group rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="text-sm font-semibold text-slate-900">Equipe e cores</span>
+            <span className="flex -space-x-1">
+              {members.slice(0, 12).map((m) => (
+                <span
+                  key={m.id}
+                  className="h-3.5 w-3.5 rounded-full ring-2 ring-white"
+                  style={{ backgroundColor: m.colorHex }}
+                  title={m.name}
+                />
+              ))}
+            </span>
+            {fill && isAdmin ? (
+              <span className="hidden text-xs text-slate-500 sm:inline">· liberar ou bloquear meses</span>
+            ) : null}
+          </div>
+          <ChevronDown className="h-4 w-4 text-slate-400 transition group-open:rotate-180" />
+        </summary>
+        <div className="space-y-4 border-t border-slate-100 px-4 py-4">
+          {fill ? (
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Cadastro dos meses</div>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Este mês e o próximo. Sem trava do admin, o próximo abre 10 dias antes do dia 1.
+                {fill.canToggle ? " Você libera ou bloqueia para a equipe; admin sempre pode cadastrar." : ""}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[fill.current, fill.next].map((m) => {
+                  const teamOpen = m.openForTeam;
+                  const busy = fillBusy === m.ym;
+                  return (
+                    <div
+                      key={m.ym}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl border px-3 py-2",
+                        teamOpen ? "border-emerald-200 bg-emerald-50/70" : "border-amber-200 bg-amber-50/80"
+                      )}
+                    >
+                      <div>
+                        <div className="text-sm font-semibold text-slate-900">{m.label}</div>
+                        <div className="text-[11px] text-slate-600">
+                          {teamOpen ? "Aberto para a equipe" : "Fechado para a equipe"}
+                        </div>
+                      </div>
+                      {fill.canToggle ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setMonthLocked(m.ym, teamOpen)}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-xs font-semibold disabled:opacity-60",
+                            teamOpen
+                              ? "border border-amber-300 bg-white text-amber-900 hover:bg-amber-50"
+                              : "border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-50"
+                          )}
+                        >
+                          {busy ? "…" : teamOpen ? "Bloquear" : "Liberar"}
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Cor de cada pessoa</div>
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+              {members.map((m) => (
+                <label
+                  key={m.id}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-1.5"
+                  title="Clique para mudar a cor"
+                >
+                  <input
+                    type="color"
+                    value={m.colorHex}
+                    onChange={(e) => setColor(m.id, e.target.value)}
+                    className="h-6 w-6 shrink-0 cursor-pointer appearance-none overflow-hidden rounded-full border-0 bg-transparent p-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
+                  />
+                  <span className="min-w-0 truncate text-sm font-medium text-slate-800">
+                    {m.name}
+                    {m.id === meId ? <span className="ml-1 text-xs font-semibold text-teal-700">(você)</span> : null}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      </details>
+
       {/* Modal cadastro */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200/80 bg-white p-5 shadow-2xl shadow-slate-900/20 sm:rounded-2xl">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200/80 bg-white p-5 shadow-2xl sm:rounded-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-lg font-bold text-slate-900">Novo registro</div>
-                <p className="mt-0.5 text-xs text-slate-500">Turno ou ausência na agenda.</p>
+                <div className="text-lg font-bold text-slate-900">
+                  {formType === "SHIFT" ? "Marcar meu horário" : "Avisar ausência"}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {(() => {
+                    const iso = formDateBR.length === 10 ? isoFromBR(formDateBR) : "";
+                    return iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)
+                      ? `${WEEKDAY_LONG[weekdaySunIndexUTC(iso)]}, ${formDateBR}`
+                      : "Escolha a data";
+                  })()}
+                </p>
               </div>
               <button
                 type="button"
@@ -1041,38 +1140,34 @@ export default function AgendaPage() {
               </button>
             </div>
 
-            <div className="mt-5 flex gap-2 rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                className={cn(
-                  "flex-1 rounded-lg px-3 py-2.5 text-sm font-semibold transition",
-                  formType === "SHIFT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                )}
-                onClick={() => setFormType("SHIFT")}
-              >
-                Trabalho
-              </button>
-              <button
-                type="button"
-                className={cn(
-                  "flex-1 rounded-lg px-3 py-2.5 text-sm font-semibold transition",
-                  formType === "ABSENCE" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                )}
-                onClick={() => setFormType("ABSENCE")}
-              >
-                Ausência
-              </button>
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              {(
+                [
+                  ["SHIFT", "Vou trabalhar"],
+                  ["ABSENCE", "Vou faltar"],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={cn(
+                    "rounded-lg px-3 py-2 text-sm font-semibold transition",
+                    formType === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  )}
+                  onClick={() => setFormType(k)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            <div className="mt-5 space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Data (DD/MM/AAAA)
-              </label>
+            <div className="mt-4 space-y-1.5">
+              <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Dia</label>
               <input
-                value={formDateBR}
-                onChange={(e) => setFormDateBR(maskBRDate(e.target.value))}
+                type="date"
+                value={formDateBR.length === 10 ? isoFromBR(formDateBR) : ""}
+                onChange={(e) => e.target.value && setFormDateBR(brFromISO(e.target.value))}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2.5 text-sm font-medium outline-none transition focus:border-teal-400 focus:bg-white focus:ring-2 focus:ring-teal-500/20"
-                placeholder="08/02/2026"
               />
             </div>
 
@@ -1084,87 +1179,84 @@ export default function AgendaPage() {
                   onChange={(e) => setFormAllDay(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                 />
-                Dia inteiro
+                O dia inteiro
               </label>
             )}
 
             {!(formType === "ABSENCE" && formAllDay) && (
               <>
                 {formType === "SHIFT" && (
-                  <div className="mt-4 space-y-2">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Turno
-                    </div>
-                    <div className="flex flex-wrap gap-2">
+                  <div className="mt-4 space-y-1.5">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Turno</div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {(
                         [
-                          ["MANHA", "Manhã 08–13"],
-                          ["TARDE", "Tarde 13–18"],
-                          ["NOITE", "Noite 18–00"],
-                          ["LIVRE", "Madrugada 00–08"],
+                          ["MANHA", "Manhã", "08–13"],
+                          ["TARDE", "Tarde", "13–18"],
+                          ["NOITE", "Noite", "18–00"],
+                          ["LIVRE", "Madrugada", "00–08"],
                         ] as const
-                      ).map(([k, label]) => (
+                      ).map(([k, label, hours]) => (
                         <button
                           key={k}
                           type="button"
                           className={cn(
-                            "rounded-lg border px-3 py-2 text-xs font-semibold transition",
+                            "rounded-xl border px-2 py-2 text-center transition",
                             formShift === k
-                              ? "border-teal-400 bg-teal-50 text-teal-900"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50/50"
+                              ? "border-teal-500 bg-teal-50 text-teal-900 ring-1 ring-teal-500"
+                              : "border-slate-200 bg-white text-slate-700 hover:border-teal-300"
                           )}
                           onClick={() => applyShift(k)}
                         >
-                          {label}
+                          <div className="text-sm font-semibold">{label}</div>
+                          <div className="text-[11px] tabular-nums text-slate-500">{hours}</div>
                         </button>
                       ))}
                     </div>
-                    <p className="text-[11px] leading-relaxed text-slate-500">
-                      Escolha o turno e ajuste o intervalo em que você ficará online dentro dele.
-                    </p>
                   </div>
                 )}
 
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Início</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Das</label>
                     <input
+                      type="time"
                       value={formStart}
                       onChange={(e) => setFormStart(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/20"
-                      placeholder="08:00"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/20"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Fim</label>
+                    <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Até</label>
                     <input
+                      type="time"
                       value={formEnd}
                       onChange={(e) => setFormEnd(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/20"
-                      placeholder="13:00"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/20"
                     />
                   </div>
                 </div>
-
-                <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-                  O intervalo precisa caber no turno escolhido. Não há limite de turnos por pessoa.
-                </p>
+                {formType === "SHIFT" ? (
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                    Pode ajustar para ficar só parte do turno (ex.: 14:30–18:00). O horário precisa caber no turno escolhido.
+                  </p>
+                ) : null}
               </>
             )}
 
-            <div className="mt-5 space-y-2">
+            <div className="mt-4 space-y-1.5">
               <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                 Observação (opcional)
               </label>
               <textarea
                 value={formNote}
                 onChange={(e) => setFormNote(e.target.value)}
-                className="min-h-[88px] w-full resize-y rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/20"
-                placeholder="Ex.: consulta médica às 15h…"
+                className="min-h-[64px] w-full resize-y rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-teal-400 focus:ring-2 focus:ring-teal-500/20"
+                placeholder={formType === "ABSENCE" ? "Ex.: consulta médica às 15h" : "Ex.: fico até mais tarde se precisar"}
               />
             </div>
 
-            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
               <button
                 type="button"
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
@@ -1174,22 +1266,43 @@ export default function AgendaPage() {
               </button>
               <button
                 type="button"
-                className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700"
                 onClick={createEvent}
               >
-                Salvar
+                {formType === "SHIFT" ? "Marcar horário" : "Salvar ausência"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Drawer/Modal evento (ações) */}
+      {/* Detalhes do horário */}
       {activeEvent && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-[2px] sm:items-center sm:p-4">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200/80 bg-white p-5 shadow-2xl shadow-slate-900/20 sm:rounded-2xl">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-slate-200/80 bg-white p-5 shadow-2xl sm:rounded-2xl">
             <div className="flex items-start justify-between gap-3">
-              <div className="text-lg font-bold text-slate-900">Detalhes</div>
+              <div className="flex items-center gap-3">
+                <span
+                  className="h-10 w-1.5 rounded-full"
+                  style={{
+                    backgroundColor:
+                      activeEvent.type === "ABSENCE" ? "#EF4444" : memberColor.get(activeEvent.user.id) || "#0f766e",
+                  }}
+                />
+                <div>
+                  <div className="text-lg font-bold text-slate-900">
+                    {activeEvent.type === "ABSENCE"
+                      ? "Ausência"
+                      : `${activeEvent.startHHMM}–${activeEvent.endHHMM} · ${shiftLabel(activeEvent)}`}
+                  </div>
+                  <div className="text-sm text-slate-600">
+                    {WEEKDAY_LONG[weekdaySunIndexUTC(activeEvent.dateISO)]}, {activeEvent.dateBR} ·{" "}
+                    <span className="font-semibold text-slate-800">
+                      {activeIsMine ? "Você" : activeEvent.user.name}
+                    </span>
+                  </div>
+                </div>
+              </div>
               <button
                 type="button"
                 className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
@@ -1200,36 +1313,14 @@ export default function AgendaPage() {
               </button>
             </div>
 
-            <dl className="mt-4 space-y-2 rounded-xl border border-slate-100 bg-slate-50/50 p-4 text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">Data</dt>
-                <dd className="font-semibold text-slate-900">{activeEvent.dateBR}</dd>
+            {activeEvent.type === "ABSENCE" && activeEvent.startMin === 0 && activeEvent.endMin === 1440 ? (
+              <p className="mt-3 text-sm text-slate-600">Dia inteiro.</p>
+            ) : null}
+            {activeEvent.note ? (
+              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2 text-sm text-slate-800">
+                {activeEvent.note}
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">Tipo</dt>
-                <dd className="font-semibold text-slate-900">
-                  {activeEvent.type === "SHIFT" ? "Trabalho" : "Ausência"}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">Responsável</dt>
-                <dd className="text-right font-semibold text-slate-900">{activeEvent.user.name}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-slate-500">Horário</dt>
-                <dd className="font-semibold text-slate-900">
-                  {activeEvent.type === "ABSENCE" && activeEvent.startMin === 0 && activeEvent.endMin === 1440
-                    ? "Dia inteiro"
-                    : `${activeEvent.startHHMM}–${activeEvent.endHHMM}`}
-                </dd>
-              </div>
-              {activeEvent.note ? (
-                <div className="border-t border-slate-200/80 pt-2">
-                  <dt className="text-slate-500">Obs.</dt>
-                  <dd className="mt-1 text-slate-800">{activeEvent.note}</dd>
-                </div>
-              ) : null}
-            </dl>
+            ) : null}
 
             {activeEvent.type === "SHIFT" && meId && activeEvent.dateISO >= todayISOBrLocal() ? (
               <div className="mt-5">
@@ -1244,42 +1335,46 @@ export default function AgendaPage() {
             ) : null}
 
             {isAdmin ? (
-            <div className="mt-5 space-y-3 rounded-xl border border-slate-100 bg-white p-4">
-              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                Trocar responsável direto (admin)
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {members
-                  .filter((m) => m.id !== activeEvent.user.id)
-                  .map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className="max-w-full truncate rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-left text-xs font-semibold text-slate-800 transition hover:border-teal-300 hover:bg-teal-50/60"
-                      onClick={() => swapEvent(activeEvent.id, m.id)}
-                      title={`Trocar para ${m.name}`}
-                    >
-                      {m.name}
-                    </button>
-                  ))}
-              </div>
-            </div>
+              <details className="mt-4 rounded-xl border border-slate-100 bg-white">
+                <summary className="cursor-pointer px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Passar direto para outra pessoa (admin)
+                </summary>
+                <div className="flex flex-wrap gap-2 px-4 pb-4">
+                  {members
+                    .filter((m) => m.id !== activeEvent.user.id)
+                    .map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="inline-flex max-w-full items-center gap-1.5 truncate rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-left text-xs font-semibold text-slate-800 transition hover:border-teal-300 hover:bg-teal-50/60"
+                        onClick={() => swapEvent(activeEvent.id, m.id)}
+                        title={`Trocar para ${m.name}`}
+                      >
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: m.colorHex }} />
+                        {shortName(m)}
+                      </button>
+                    ))}
+                </div>
+              </details>
             ) : null}
 
-            <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+              {canRemoveActive ? (
+                <button
+                  type="button"
+                  className="mr-auto inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50"
+                  onClick={() => deleteEvent(activeEvent.id)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Remover da agenda
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
                 onClick={() => setActiveEvent(null)}
               >
                 Fechar
-              </button>
-              <button
-                type="button"
-                className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700"
-                onClick={() => deleteEvent(activeEvent.id)}
-              >
-                Excluir
               </button>
             </div>
           </div>
@@ -1289,72 +1384,186 @@ export default function AgendaPage() {
   );
 }
 
-function hourLabel(h: number) {
-  if (h >= 24) return "00:00";
-  return `${String(h).padStart(2, "0")}:00`;
+function fmtHours(min: number) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
 }
 
-function DayHourGrid({
+function shiftLabel(ev: { startMin: number; endMin: number }) {
+  const k = classifyShift(ev.startMin, ev.endMin);
+  return k ? SHIFT_WINDOWS[k].label.replace(" (liberada)", "") : "Horário livre";
+}
+
+function mondayOf(iso: string) {
+  const dt = new Date(`${iso}T12:00:00.000Z`);
+  const day = dt.getUTCDay();
+  dt.setUTCDate(dt.getUTCDate() + (day === 0 ? -6 : 1 - day));
+  return dt.toISOString().slice(0, 10);
+}
+
+function weekRangeLabel(iso: string) {
+  const mon = mondayOf(iso);
+  const sun = addDaysISO(mon, 6);
+  return `${brFromISO(mon).slice(0, 5)} a ${brFromISO(sun).slice(0, 5)}`;
+}
+
+function Legend() {
+  const item = (cls: string, label: string) => (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={cn("h-3 w-3 rounded", cls)} />
+      {label}
+    </span>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium text-slate-600">
+      {item("bg-teal-500", "Seus horários")}
+      {item("border border-dashed border-amber-400 bg-amber-50", "Vago (clique para pegar)")}
+      {item("bg-red-200", "Ausência")}
+      {item("bg-violet-100", "Fim de semana (C1 +50%)")}
+      {item("bg-sky-200", "Feriado")}
+    </div>
+  );
+}
+
+type Prefill = { kind?: ShiftKind; start?: string; end?: string };
+
+function DayPanel({
   iso,
+  todayIso,
+  holiday,
   events,
   gaps,
   memberColor,
-  holiday,
+  meId,
+  shortName,
+  canFill,
   onPick,
+  onCreate,
+  canValidateHolidays,
+  onToggleHoliday,
+  large,
 }: {
   iso: string;
+  todayIso: string;
+  holiday: AgendaHoliday | null;
   events: AgendaEvent[];
   gaps: AgendaGap[];
   memberColor: Map<string, string>;
-  holiday?: boolean;
+  meId: string;
+  shortName: (u: { name: string; login: string }) => string;
+  canFill: boolean;
   onPick: (ev: AgendaEvent) => void;
+  onCreate: (pre?: Prefill) => void;
+  canValidateHolidays?: boolean;
+  onToggleHoliday?: (validated: boolean) => void;
+  large?: boolean;
 }) {
-  const hours = [0, 1, 2, 3, 4, 5, 6, 7, ...Array.from({ length: 16 }, (_, i) => i + 8)]; // 00–23, depois 00h do fim da noite
   const weekend = isWeekendISO(iso);
-
+  const isPast = iso < todayIso;
+  const bands: Array<{ kind: ShiftKind; label: string; hours: string }> = [
+    { kind: "LIVRE", label: "Madrugada", hours: "00–08" },
+    { kind: "MANHA", label: "Manhã", hours: "08–13" },
+    { kind: "TARDE", label: "Tarde", hours: "13–18" },
+    { kind: "NOITE", label: "Noite", hours: "18–00" },
+  ];
+  const absences = events.filter((e) => e.type === "ABSENCE");
   return (
-    <div className={cn("overflow-hidden rounded-xl border", holiday ? "border-sky-300 bg-sky-50/70" : weekend ? "border-violet-200 bg-violet-50/40" : "border-slate-200")}>
-      {gaps.length > 0 ? (
-        <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-          <span className="font-semibold">Intervalos vagos: </span>
-          {gaps.map((g) => `${g.label} ${g.startHHMM}–${g.endHHMM}`).join(" · ")}
+    <div className="space-y-2">
+      {!large ? (
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              {WEEKDAY_LONG[weekdaySunIndexUTC(iso)]}
+            </div>
+            <div className="text-base font-bold text-slate-900">
+              {brFromISO(iso)}
+              {iso === todayIso ? " · hoje" : ""}
+            </div>
+          </div>
+          {canFill && !isPast ? (
+            <button
+              type="button"
+              className="inline-flex h-9 items-center gap-1 rounded-xl bg-teal-600 px-3 text-xs font-semibold text-white"
+              onClick={() => onCreate()}
+            >
+              <Plus className="h-3.5 w-3.5" /> Marcar
+            </button>
+          ) : null}
         </div>
       ) : null}
-      <div className="divide-y divide-slate-100">
-        {hours.map((h) => {
-          const start = h * 60;
-          const end = (h + 1) * 60;
-          const slotEvents = events.filter((ev) => ev.startMin < end && ev.endMin > start);
-          const slotGaps = gaps.filter((g) => g.startMin < end && g.endMin > start);
+      {holiday ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sky-100 px-3 py-2 text-xs font-semibold text-sky-950">
+          <span>
+            Feriado: {holiday.name}
+            {weekend ? " · já conta como fim de semana" : holiday.validated ? " · C1 +50% validado" : " · aguardando validação"}
+          </span>
+          {!weekend && canValidateHolidays && onToggleHoliday ? (
+            <button
+              type="button"
+              className="rounded-lg border border-sky-300 bg-white px-2 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-50"
+              onClick={() => onToggleHoliday(!holiday.validated)}
+            >
+              {holiday.validated ? "Remover validação" : "Validar C1 +50%"}
+            </button>
+          ) : null}
+        </div>
+      ) : weekend ? (
+        <div className="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-900">
+          Fim de semana · C1 +50%
+        </div>
+      ) : null}
+      {absences.length ? (
+        <div className="space-y-1">
+          {absences.map((ev) => (
+            <EventChip key={ev.id} ev={ev} memberColor={memberColor} onPick={onPick} mine={ev.user.id === meId} name={shortName(ev.user)} />
+          ))}
+        </div>
+      ) : null}
+      <div className={cn("grid gap-2", large && "sm:grid-cols-2 xl:grid-cols-4")}>
+        {bands.map((b) => {
+          const w = SHIFT_WINDOWS[b.kind];
+          const inBand = events.filter(
+            (ev) => ev.type === "SHIFT" && ev.startMin < w.endMin && ev.endMin > w.startMin && (classifyShift(ev.startMin, ev.endMin) === b.kind || ev.startMin >= w.startMin)
+          );
+          const gBand = gaps.filter((g) => g.kind === b.kind);
+          if (b.kind === "LIVRE" && !inBand.length) return null;
           return (
-            <div key={h} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 px-2 py-1.5 sm:px-3">
-              <div className="tabular-nums text-xs font-semibold text-slate-500">{hourLabel(h)}</div>
-              <div className="min-h-[2.25rem] space-y-1">
-                {slotEvents.map((ev) => {
-                  const color = memberColor.get(ev.user.id) || "#111827";
-                  const bg = ev.type === "ABSENCE" ? "rgba(239,68,68,0.10)" : hexToRgba(color, 0.14);
-                  const bd = ev.type === "ABSENCE" ? "#EF4444" : color;
-                  return (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      className="w-full rounded-lg border px-2 py-1 text-left text-xs font-medium"
-                      style={{ borderColor: bd, backgroundColor: bg }}
-                      onClick={() => onPick(ev)}
-                    >
-                      {ev.startHHMM}–{ev.endHHMM} · {ev.user.name}
-                      {ev.type === "ABSENCE" ? " · Ausência" : ""}
-                    </button>
-                  );
-                })}
-                {slotGaps.map((g, i) => (
-                  <div
-                    key={`${g.kind}-${i}`}
-                    className="rounded-lg border border-dashed border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900"
+            <div key={b.kind} className="rounded-xl border border-slate-200 bg-slate-50/50 p-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700">
+                  {b.label} <span className="font-medium tabular-nums text-slate-400">{b.hours}</span>
+                </span>
+                {canFill && !isPast ? (
+                  <button
+                    type="button"
+                    className="rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-50"
+                    onClick={() => onCreate({ kind: b.kind })}
                   >
-                    Vago {g.startHHMM}–{g.endHHMM}
-                  </div>
+                    + Marcar
+                  </button>
+                ) : null}
+              </div>
+              <div className="space-y-1">
+                {inBand.map((ev) => (
+                  <EventChip key={ev.id} ev={ev} memberColor={memberColor} onPick={onPick} mine={ev.user.id === meId} name={shortName(ev.user)} />
                 ))}
+                {gBand.map((g, i) => (
+                  <button
+                    key={`${g.startHHMM}-${i}`}
+                    type="button"
+                    disabled={!canFill || isPast}
+                    onClick={() => onCreate({ kind: g.kind, start: g.startHHMM, end: g.endHHMM })}
+                    className="flex w-full items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-2.5 py-1.5 text-left text-xs font-semibold text-amber-900 enabled:hover:bg-amber-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Vago {g.startHHMM}–{g.endHHMM}
+                    {canFill && !isPast ? <span className="ml-auto text-[11px] font-bold">Pegar</span> : null}
+                  </button>
+                ))}
+                {!inBand.length && !gBand.length ? (
+                  <div className="px-1 py-1 text-[11px] text-slate-400">Ninguém marcado</div>
+                ) : null}
               </div>
             </div>
           );
@@ -1364,133 +1573,141 @@ function DayHourGrid({
   );
 }
 
+function bandOf(ev: { startMin: number; endMin: number }): ShiftKind {
+  const k = classifyShift(ev.startMin, ev.endMin);
+  if (k) return k;
+  for (const kind of ["LIVRE", "MANHA", "TARDE", "NOITE"] as const) {
+    const w = SHIFT_WINDOWS[kind];
+    if (ev.startMin >= w.startMin && ev.startMin < w.endMin) return kind;
+  }
+  return "NOITE";
+}
+
 function WeekHourGrid({
   selectedISO,
+  todayIso,
   eventsByISO,
   gapsByISO,
   memberColor,
-  holidayByISO,
+  holidayFor,
+  meId,
+  shortName,
+  fillOpenFor,
   onPick,
+  onCreate,
   onJump,
 }: {
   selectedISO: string;
+  todayIso: string;
   eventsByISO: Map<string, AgendaEvent[]>;
   gapsByISO: Map<string, AgendaGap[]>;
   memberColor: Map<string, string>;
-  holidayByISO: Map<string, AgendaHoliday>;
+  holidayFor: (iso: string) => AgendaHoliday | null;
+  meId: string;
+  shortName: (u: { name: string; login: string }) => string;
+  fillOpenFor: (iso: string) => boolean;
   onPick: (ev: AgendaEvent) => void;
+  onCreate: (iso: string, pre?: Prefill) => void;
   onJump: (iso: string) => void;
 }) {
-  const dt = new Date(`${selectedISO}T12:00:00.000Z`);
-  const day = dt.getUTCDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  dt.setUTCDate(dt.getUTCDate() + diff);
-  const days = Array.from({ length: 7 }).map((_, i) => {
-    const d = new Date(dt.getTime());
-    d.setUTCDate(dt.getUTCDate() + i);
-    return d.toISOString().slice(0, 10);
-  });
-
-  const bands: Array<{ kind: ShiftKind; label: string }> = [
-    { kind: "MANHA", label: "Manhã 08–13" },
-    { kind: "TARDE", label: "Tarde 13–18" },
-    { kind: "NOITE", label: "Noite 18–00" },
+  const mon = mondayOf(selectedISO);
+  const days = Array.from({ length: 7 }, (_, i) => addDaysISO(mon, i));
+  const bands: Array<{ kind: ShiftKind; label: string; hours: string }> = [
+    { kind: "MANHA", label: "Manhã", hours: "08–13" },
+    { kind: "TARDE", label: "Tarde", hours: "13–18" },
+    { kind: "NOITE", label: "Noite", hours: "18–00" },
   ];
-
-  const dayCols = days.map((iso) => {
-          const list = eventsByISO.get(iso) || [];
-          const dayGaps = gapsByISO.get(iso) || [];
-          const weekend = isWeekendISO(iso);
-          const holiday = holidayByISO.get(iso);
-          return { iso, list, dayGaps, weekend, holiday };
-        });
-
-  function DayCol({
-    iso,
-    list,
-    dayGaps,
-    weekend,
-    holiday,
-  }: (typeof dayCols)[number]) {
-    return (
-            <div
-              className={cn(
-                "rounded-xl border p-2",
-                holiday
-                  ? "border-sky-300 bg-sky-100/90"
-                  : weekend
-                  ? "border-violet-200 bg-violet-50/80"
-                  : "border-slate-200 bg-slate-50/40"
-              )}
-            >
-              <button
-                type="button"
-                className="text-sm font-bold text-teal-800 underline-offset-2 hover:underline"
-                onClick={() => onJump(iso)}
-              >
-                {brFromISO(iso)}
-              </button>
-              {holiday ? (
-                <div className="mt-1 text-[10px] font-semibold leading-tight text-sky-900">
-                  {holiday.name}
-                </div>
-              ) : null}
-              <div className="mt-2 space-y-2">
-                {bands.map((b) => {
-                  const w = SHIFT_WINDOWS[b.kind];
-                  const inBand = list.filter(
-                    (ev) =>
-                      ev.type === "ABSENCE" ||
-                      classifyShift(ev.startMin, ev.endMin) === b.kind ||
-                      (ev.startMin < w.endMin && ev.endMin > w.startMin)
-                  );
-                  const gBand = dayGaps.filter((g) => g.kind === b.kind);
-                  return (
-                    <div key={b.kind} className="rounded-lg bg-white/80 p-1.5">
-                      <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                        {b.label}
-                      </div>
-                      <div className="mt-1 space-y-1">
-                        {inBand.map((ev) => (
-                          <EventChip
-                            key={ev.id}
-                            ev={ev}
-                            memberColor={memberColor}
-                            onPick={onPick}
-                            compact
-                          />
-                        ))}
-                        {gBand.map((g, i) => (
-                          <div
-                            key={`${g.startHHMM}-${i}`}
-                            className="rounded border border-dashed border-amber-300 bg-amber-50 px-1.5 py-1 text-[10px] text-amber-900"
-                          >
-                            Vago {g.startHHMM}–{g.endHHMM}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-    );
-  }
+  const hasMadrugada = days.some((iso) =>
+    (eventsByISO.get(iso) || []).some((e) => e.type === "SHIFT" && bandOf(e) === "LIVRE")
+  );
+  if (hasMadrugada) bands.unshift({ kind: "LIVRE", label: "Madrugada", hours: "00–08" });
 
   return (
-    <>
-      <div className="space-y-3 lg:hidden">
-        {dayCols.map((d) => (
-          <DayCol key={d.iso} {...d} />
+    <div className="overflow-x-auto">
+      <div className="grid min-w-[60rem] grid-cols-[6rem_repeat(7,minmax(0,1fr))] gap-1.5">
+        <div />
+        {days.map((iso) => {
+          const holiday = holidayFor(iso);
+          const weekend = isWeekendISO(iso);
+          const isToday = iso === todayIso;
+          const absences = (eventsByISO.get(iso) || []).filter((e) => e.type === "ABSENCE");
+          return (
+            <div
+              key={iso}
+              className={cn(
+                "rounded-xl px-2 py-1.5 text-center",
+                holiday ? "bg-sky-100" : weekend ? "bg-violet-50" : "bg-slate-50",
+                isToday && "ring-2 ring-teal-400"
+              )}
+            >
+              <button type="button" className="w-full" onClick={() => onJump(iso)} title="Abrir o dia">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  {WEEKDAY_LONG[weekdaySunIndexUTC(iso)].slice(0, 3)}
+                </div>
+                <div className={cn("text-sm font-bold tabular-nums", isToday ? "text-teal-700" : "text-slate-900")}>
+                  {brFromISO(iso).slice(0, 5)}
+                </div>
+              </button>
+              {holiday ? <div className="truncate text-[10px] font-semibold text-sky-900">{holiday.name}</div> : null}
+              {absences.length ? (
+                <div className="mt-1 space-y-1">
+                  {absences.map((ev) => (
+                    <EventChip key={ev.id} ev={ev} memberColor={memberColor} onPick={onPick} compact mine={ev.user.id === meId} name={shortName(ev.user)} />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+
+        {bands.map((b) => (
+          <Fragment key={b.kind}>
+            <div className="flex flex-col justify-center rounded-xl bg-slate-50 px-2 py-2">
+              <div className="text-xs font-bold text-slate-700">{b.label}</div>
+              <div className="text-[11px] tabular-nums text-slate-400">{b.hours}</div>
+            </div>
+            {days.map((iso) => {
+              const list = (eventsByISO.get(iso) || []).filter((e) => e.type === "SHIFT" && bandOf(e) === b.kind);
+              const gBand = (gapsByISO.get(iso) || []).filter((g) => g.kind === b.kind);
+              const canFill = fillOpenFor(iso) && iso >= todayIso;
+              return (
+                <div
+                  key={`${b.kind}-${iso}`}
+                  className={cn(
+                    "group min-h-[4.5rem] space-y-1 rounded-xl border p-1.5",
+                    iso < todayIso ? "border-slate-100 bg-slate-50/40 opacity-60" : "border-slate-200 bg-white"
+                  )}
+                >
+                  {list.map((ev) => (
+                    <EventChip key={ev.id} ev={ev} memberColor={memberColor} onPick={onPick} compact mine={ev.user.id === meId} name={shortName(ev.user)} />
+                  ))}
+                  {gBand.map((g, i) => (
+                    <button
+                      key={`${g.startHHMM}-${i}`}
+                      type="button"
+                      disabled={!canFill}
+                      onClick={() => onCreate(iso, { kind: g.kind, start: g.startHHMM, end: g.endHHMM })}
+                      className="flex w-full items-center gap-1 rounded-md border border-dashed border-amber-300 bg-amber-50 px-1.5 py-1 text-left text-[10px] font-semibold text-amber-900 enabled:hover:bg-amber-100"
+                    >
+                      <Plus className="h-3 w-3 shrink-0" />
+                      <span className="truncate">Vago {g.startHHMM}–{g.endHHMM}</span>
+                    </button>
+                  ))}
+                  {canFill ? (
+                    <button
+                      type="button"
+                      onClick={() => onCreate(iso, { kind: b.kind })}
+                      className="w-full rounded-md py-0.5 text-[11px] font-semibold text-teal-700 opacity-0 transition hover:bg-teal-50 group-hover:opacity-100"
+                    >
+                      + Marcar
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </Fragment>
         ))}
       </div>
-      <div className="hidden overflow-x-auto lg:block">
-      <div className="grid min-w-[56rem] grid-cols-7 gap-2">
-        {dayCols.map((d) => (
-          <DayCol key={d.iso} {...d} />
-        ))}
-      </div>
-      </div>
-    </>
+    </div>
   );
 }
