@@ -361,9 +361,10 @@ function KPI({
   );
 }
 
-type CommissionKind = "c1" | "c2" | "c3" | "fee" | "bonus";
+type CommissionKind = "all" | "c1" | "c2" | "c3" | "fee" | "bonus";
 
 const COMMISSION_KIND_LABEL: Record<CommissionKind, string> = {
+  all: "Detalhes do dia",
   c1: "C1",
   c2: "C2",
   c3: "C3",
@@ -378,6 +379,7 @@ function c1KindShort(dateISO: string) {
 }
 
 const COMMISSION_KIND_SHORT: Record<CommissionKind, string> = {
+  all: "Todas as vendas (C1, C2, taxa de embarque e cartão usado) e rateios de compras",
   c1: "1% sobre valor dos pontos",
   c2: "Bônus acima da meta",
   c3: "Rateio de compra finalizada",
@@ -387,6 +389,8 @@ const COMMISSION_KIND_SHORT: Record<CommissionKind, string> = {
 
 function filterSalesByKind(sales: DetailSaleLine[], kind: CommissionKind) {
   if (kind === "bonus") return [];
+  if (kind === "all")
+    return sales.filter((s) => (s.c1Cents || 0) + (s.c2Cents || 0) + (s.feeCents || 0) > 0 || s.role.seller);
   if (kind === "c1") return sales.filter((s) => (s.c1Cents || 0) > 0);
   if (kind === "c2") return sales.filter((s) => (s.c2Cents || 0) > 0);
   if (kind === "fee") return sales.filter((s) => (s.feeCents || 0) > 0);
@@ -394,6 +398,7 @@ function filterSalesByKind(sales: DetailSaleLine[], kind: CommissionKind) {
 }
 
 function saleKindAmount(line: DetailSaleLine, kind: CommissionKind) {
+  if (kind === "all") return (line.c1Cents || 0) + (line.c2Cents || 0) + (line.feeCents || 0);
   if (kind === "c1") return line.c1Cents || 0;
   if (kind === "c2") return line.c2Cents || 0;
   if (kind === "fee") return line.feeCents || 0;
@@ -969,7 +974,9 @@ export default function ComissoesFuncionariosClient() {
       ? detailBonusParts.reduce((acc, p) => acc + (p.netCents || 0), 0)
       : detailKind === "c3"
         ? rateioTotal
-        : salesSum.amount;
+        : detailKind === "all"
+          ? salesSum.amount + rateioTotal
+          : salesSum.amount;
   const payoutExpectedCents = useMemo(() => {
     if (detailKind === "bonus") {
       return detailBonusParts.reduce((acc, p) => acc + (p.netCents || 0), 0);
@@ -980,6 +987,13 @@ export default function ComissoesFuncionariosClient() {
     if (detailKind === "c2") return b.commission2Cents ?? 0;
     if (detailKind === "c3") return b.commission3RateioCents ?? 0;
     if (detailKind === "fee") return details?.payout?.feeCents ?? 0;
+    if (detailKind === "all")
+      return (
+        (b.commission1Cents ?? 0) +
+        (b.commission2Cents ?? 0) +
+        (b.commission3RateioCents ?? 0) +
+        (details?.payout?.feeCents ?? 0)
+      );
     return null;
   }, [details, detailKind, detailBonusParts]);
   const detailMismatch =
@@ -1259,8 +1273,17 @@ export default function ComissoesFuncionariosClient() {
                   groupHeader,
                   <tr key={r.id} className="transition hover:bg-slate-50/80">
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{displayName}</div>
-                      <div className="text-xs text-slate-500">{r.user.login}</div>
+                      <button
+                        type="button"
+                        onClick={() => openDetailModal(r.user, "all")}
+                        className="group -mx-1 rounded-lg px-1 py-0.5 text-left transition hover:bg-slate-100"
+                        title="Ver todos os detalhes do dia"
+                      >
+                        <div className="font-semibold text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-2 group-hover:decoration-slate-500">
+                          {displayName}
+                        </div>
+                        <div className="text-xs text-slate-500">{r.user.login} · ver detalhes</div>
+                      </button>
                     </td>
 
                     <td className="px-4 py-3 text-right tabular-nums text-slate-800">{b?.salesCount ?? 0}</td>
@@ -1430,10 +1453,16 @@ export default function ComissoesFuncionariosClient() {
               className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm shadow-slate-200/40"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="font-semibold text-slate-900">{displayName}</div>
-                  <div className="text-xs text-slate-500">{r.user.login}</div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => openDetailModal(r.user, "all")}
+                  className="min-w-0 text-left"
+                >
+                  <div className="font-semibold text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-2">
+                    {displayName}
+                  </div>
+                  <div className="text-xs text-slate-500">{r.user.login} · ver detalhes</div>
+                </button>
                 {isPaid ? (
                   <Pill kind="ok" text="PAGO" />
                 ) : awaitingInter ? (
@@ -1711,6 +1740,145 @@ export default function ComissoesFuncionariosClient() {
                       Nenhum bônus extra neste dia.
                     </p>
                   )}
+                </div>
+              ) : detailKind === "all" ? (
+                <div className="space-y-5 p-5">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {[
+                      { label: "C1", v: filteredSales.reduce((a, x) => a + (x.c1Cents || 0), 0) },
+                      { label: "C2", v: filteredSales.reduce((a, x) => a + (x.c2Cents || 0), 0) },
+                      { label: "C3 (rateio)", v: rateioTotal },
+                      { label: "Taxa embarque", v: filteredSales.reduce((a, x) => a + (x.feeCents || 0), 0) },
+                    ].map((k) => (
+                      <div key={k.label} className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{k.label}</div>
+                        <div className="text-sm font-bold tabular-nums text-slate-900">{fmtMoneyBR(k.v)}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full min-w-[820px] text-left text-sm">
+                      <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <tr>
+                          <th className="px-4 py-2.5">Venda</th>
+                          <th className="px-4 py-2.5">Conta</th>
+                          <th className="px-4 py-2.5 text-right">Pontos</th>
+                          <th className="px-4 py-2.5 text-right">C1</th>
+                          <th className="px-4 py-2.5 text-right">C2</th>
+                          <th className="px-4 py-2.5 text-right">Taxa</th>
+                          <th className="px-4 py-2.5">Cartão da taxa</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredSales.map((s) => {
+                          const acc = accountLabel(s);
+                          const saleFee = s.saleFeeCents || 0;
+                          const feeNote = !saleFee
+                            ? null
+                            : s.feePayer.ignoredCompanyCard
+                              ? "cartão da empresa · não reembolsa"
+                              : s.feeCents > 0
+                                ? s.feePayer.source === "fallback"
+                                  ? "reembolso a quem vendeu (cartão não identificado)"
+                                  : "reembolso para este funcionário"
+                                : "reembolso para outra pessoa";
+                          return (
+                            <tr key={s.ref.id} className="align-top hover:bg-slate-50/70">
+                              <td className="px-4 py-2.5">
+                                <div className="font-medium text-slate-900">{s.numero}</div>
+                                <div className="text-xs text-slate-500">
+                                  {s.locator ? `Loc. ${s.locator}` : fmtDateBR(s.date)}
+                                  {!s.role.seller ? " · só taxa" : ""}
+                                </div>
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <div className="font-medium">{acc.primary}</div>
+                                {acc.secondary ? <div className="text-xs text-slate-500">{acc.secondary}</div> : null}
+                              </td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(s.points || 0)}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{fmtMoneyBR(s.c1Cents || 0)}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{fmtMoneyBR(s.c2Cents || 0)}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">
+                                {saleFee ? (
+                                  <span className={s.feeCents > 0 ? "font-semibold text-slate-900" : "text-slate-400"}>
+                                    {fmtMoneyBR(saleFee)}
+                                  </span>
+                                ) : (
+                                  "-"
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                {saleFee ? (
+                                  <>
+                                    <div className="text-xs font-medium text-slate-800">
+                                      {s.feeCardLabel || "Cartão não informado"}
+                                    </div>
+                                    {feeNote ? <div className="text-[11px] text-slate-500">{feeNote}</div> : null}
+                                  </>
+                                ) : (
+                                  <span className="text-xs text-slate-400">sem taxa</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {!filteredSales.length ? (
+                          <tr>
+                            <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
+                              Nenhuma venda neste dia.
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr className="bg-slate-50 font-semibold">
+                            <td className="px-4 py-2.5" colSpan={2}>
+                              {filteredSales.length} venda{filteredSales.length === 1 ? "" : "s"}
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums">{fmtInt(salesSum.points)}</td>
+                            <td className="px-4 py-2.5 text-right tabular-nums">
+                              {fmtMoneyBR(filteredSales.reduce((a, x) => a + (x.c1Cents || 0), 0))}
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums">
+                              {fmtMoneyBR(filteredSales.reduce((a, x) => a + (x.c2Cents || 0), 0))}
+                            </td>
+                            <td className="px-4 py-2.5 text-right tabular-nums">
+                              {fmtMoneyBR(filteredSales.reduce((a, x) => a + (x.feeCents || 0), 0))}
+                            </td>
+                            <td className="px-4 py-2.5 text-xs font-normal text-slate-500">taxa reembolsada</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {detailsRateio.length ? (
+                    <div>
+                      <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Rateio de compras finalizadas (C3)
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full min-w-[560px] text-left text-sm">
+                          <tbody className="divide-y divide-slate-100">
+                            {detailsRateio.map((r) => (
+                              <tr key={r.ref.purchaseId}>
+                                <td className="px-4 py-2.5 font-medium text-slate-900">{r.purchase.numero || "-"}</td>
+                                <td className="px-4 py-2.5">
+                                  <div className="font-medium">{r.cedente?.identificador || "-"}</div>
+                                  <div className="text-xs text-slate-500">{r.cedente?.nomeCompleto || ""}</div>
+                                </td>
+                                <td className="px-4 py-2.5 tabular-nums text-slate-600">
+                                  {shareBpsLabel(r.shareBps)} de {fmtMoneyBR(r.profitLiquidoCents)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
+                                  {fmtMoneyBR(r.c3Cents)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : detailKind === "c3" ? (
                 <table className="w-full text-left text-sm">
