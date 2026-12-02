@@ -1095,167 +1095,6 @@ function MilheiroLineChart({
   );
 }
 
-function MilheiroMonthlyBarChart({
-  title,
-  data,
-  height = 240,
-  footer,
-}: {
-  title: string;
-  data: MilheiroPoint[];
-  height?: number;
-  footer?: ReactNode;
-}) {
-  const w = 980;
-  const h = height;
-  const leftPad = 24;
-  const rightPad = 70;
-  const topPad = 14;
-  const bottomPad = 40;
-  const plotW = w - leftPad - rightPad;
-  const plotH = h - topPad - bottomPad;
-  const baseY = topPad + plotH;
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const maxV = Math.max(1, ...data.flatMap((d) => [d.latam, d.smiles]));
-  const groupW = data.length ? plotW / data.length : plotW;
-  const barW = Math.max(6, Math.min(18, groupW * 0.28));
-  const labelStep = data.length > 12 ? Math.ceil(data.length / 12) : 1;
-
-  const scaleY = (v: number) => topPad + plotH - (v / maxV) * plotH;
-  const yTicks = [maxV, maxV / 2, 0];
-  const hovered = hoveredIdx != null ? data[hoveredIdx] : null;
-  const hoverAvg = hovered
-    ? (() => {
-        const vals = [hovered.latam, hovered.smiles].filter((v) => v > 0);
-        if (!vals.length) return 0;
-        return Math.round(vals.reduce((acc, v) => acc + v, 0) / vals.length);
-      })()
-    : 0;
-  const hoverX = hoveredIdx != null ? leftPad + hoveredIdx * groupW + groupW / 2 : leftPad;
-  const tipW = 220;
-  const tipH = 68;
-  const tipX = Math.max(leftPad, Math.min(hoverX - tipW / 2, leftPad + plotW - tipW));
-  const tipY = topPad + 8;
-
-  return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/40">
-      <div className="mb-2 text-sm font-semibold tracking-tight text-slate-900">{title}</div>
-      <div className="mb-2 flex flex-wrap gap-2 text-[11px] text-neutral-600">
-        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">
-          <span className="h-2 w-2 rounded-full bg-sky-500" />
-          LATAM
-        </span>
-        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" />
-          Smiles
-        </span>
-      </div>
-
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full" onMouseLeave={() => setHoveredIdx(null)}>
-        {yTicks.map((v, i) => (
-          <line
-            key={`grid-${i}`}
-            x1={leftPad}
-            x2={leftPad + plotW}
-            y1={scaleY(v)}
-            y2={scaleY(v)}
-            stroke="#e5e7eb"
-            strokeWidth="1"
-          />
-        ))}
-        {yTicks.map((v, i) => (
-          <text
-            key={`ylabel-${i}`}
-            x={leftPad + plotW + 6}
-            y={scaleY(v) + 3}
-            fontSize="10"
-            fill="#64748b"
-          >
-            {fmtMoneyCompactBR(Math.round(v))}
-          </text>
-        ))}
-
-        {data.map((d, i) => {
-          const gx = leftPad + i * groupW + groupW / 2;
-          const groupX = leftPad + i * groupW;
-          const hLatam = (d.latam / maxV) * plotH;
-          const hSmiles = (d.smiles / maxV) * plotH;
-          const xLatam = gx - barW - 2;
-          const xSmiles = gx + 2;
-          const yLatam = baseY - hLatam;
-          const ySmiles = baseY - hSmiles;
-          return (
-            <g key={d.key}>
-              <rect x={xLatam} y={yLatam} width={barW} height={Math.max(1, hLatam)} rx="2" fill="#0ea5e9">
-                <title>{`${d.x} • LATAM: ${fmtMoneyBR(d.latam)}`}</title>
-              </rect>
-              <rect x={xSmiles} y={ySmiles} width={barW} height={Math.max(1, hSmiles)} rx="2" fill="#10b981">
-                <title>{`${d.x} • Smiles: ${fmtMoneyBR(d.smiles)}`}</title>
-              </rect>
-              <rect
-                x={groupX}
-                y={topPad}
-                width={groupW}
-                height={plotH}
-                fill="transparent"
-                onMouseEnter={() => setHoveredIdx(i)}
-              />
-              {i % labelStep === 0 || i === data.length - 1 ? (
-                <text x={gx} y={h - 10} textAnchor="middle" fontSize="10" fill="#64748b">
-                  {d.x}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
-
-        {hovered ? (
-          <>
-            <line x1={hoverX} x2={hoverX} y1={topPad} y2={baseY} stroke="#cbd5e1" strokeDasharray="4 3" strokeWidth="1" />
-            <rect x={tipX} y={tipY} width={tipW} height={tipH} rx="8" fill="white" stroke="#cbd5e1" />
-            <text x={tipX + 10} y={tipY + 17} fontSize="10" fill="#334155">
-              {hovered.x}
-            </text>
-            <text x={tipX + 10} y={tipY + 34} fontSize="11" fill="#0c4a6e">
-              {`LATAM: ${fmtMoneyBR(hovered.latam)} • Smiles: ${fmtMoneyBR(hovered.smiles)}`}
-            </text>
-            <text x={tipX + 10} y={tipY + 51} fontSize="11" fill="#0f766e">
-              {`Média milheiro: ${fmtMoneyBR(hoverAvg)}`}
-            </text>
-          </>
-        ) : null}
-      </svg>
-
-      {data.length ? (
-        <details className="mt-3 rounded-xl border border-neutral-200 bg-neutral-50/60 p-2">
-          <summary className="cursor-pointer text-xs font-medium text-neutral-700">
-            Ver detalhes por mês ({data.length})
-          </summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {data.map((d) => (
-              <div key={d.key} className="rounded-xl border bg-white px-2 py-1 text-[11px]">
-                <div className="text-neutral-600">{d.x}</div>
-                <div>
-                  <span className="font-medium text-sky-700">LATAM:</span> {fmtMoneyBR(d.latam)}
-                </div>
-                {d.subLatam ? <div className="text-[10px] text-neutral-500">{d.subLatam}</div> : null}
-                <div>
-                  <span className="font-medium text-emerald-700">Smiles:</span> {fmtMoneyBR(d.smiles)}
-                </div>
-                {d.subSmiles ? <div className="text-[10px] text-neutral-500">{d.subSmiles}</div> : null}
-              </div>
-            ))}
-          </div>
-        </details>
-      ) : (
-        <div className="mt-2 text-xs text-neutral-500">Sem dados no período selecionado.</div>
-      )}
-
-      {footer ? <div className="mt-3 text-xs text-neutral-600">{footer}</div> : null}
-    </div>
-  );
-}
-
 function SimpleBarChart({ title, data }: { title: string; data: Array<{ label: string; value: number; pct?: number }> }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
@@ -2507,20 +2346,6 @@ export default function AnaliseDadosClient() {
       };
     });
   }, [milheiroDailyWithDelta, milheiroHideZeros, milheiroProgram]);
-
-  const milheiroMonthlyWithDelta = useMemo<MilheiroPoint[]>(() => {
-    return milheiroMonthlyPoints.map((row, i) => {
-      if (i === 0) return row;
-      const prev = milheiroMonthlyPoints[i - 1];
-      const latamPrev = prev?.latam || 0;
-      const smilesPrev = prev?.smiles || 0;
-      return {
-        ...row,
-        subLatam: latamPrev > 0 ? `vs mês ant: ${fmtPct((row.latam - latamPrev) / latamPrev)}` : "vs mês ant: —",
-        subSmiles: smilesPrev > 0 ? `vs mês ant: ${fmtPct((row.smiles - smilesPrev) / smilesPrev)}` : "vs mês ant: —",
-      };
-    });
-  }, [milheiroMonthlyPoints]);
 
   const milheiroComparison = useMemo(() => {
     const build = (rows: MilheiroPoint[], key: "latam" | "smiles") => {
@@ -3774,12 +3599,6 @@ export default function AnaliseDadosClient() {
                 milheiroHideZeros ? ", sem dias zerados (sem venda)" : ""
               } (${fmtInt(milheiroDailyChartPoints.length)} de ${fmtInt(milheiroDailyWithDelta.length)} no período). R² próximo de 1 indica que a reta explica bem a série.`
         }
-      />
-
-      <MilheiroMonthlyBarChart
-        title="Milheiro vendido por mês (barras)"
-        data={milheiroMonthlyWithDelta}
-        footer={`Comparação mensal LATAM x Smiles nos últimos ${fmtInt(milheiroMonthlyWithDelta.length || 0)} meses.`}
       />
 
       {/* Dias da semana */}
