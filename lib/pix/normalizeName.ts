@@ -75,7 +75,7 @@ export function employeeNameMatch(a: string, b: string) {
 export function namesLikelyMatch(a: string, b: string) {
   const ta = nameTokens(a);
   const tb = nameTokens(b);
-  if (!ta.length || !tb.length) return false;
+  if (!ta.length || !tb.length) return businessNamesMatch(a, b);
 
   const common = sharedNameTokens(a, b);
   if (common.length >= 2) return true;
@@ -86,4 +86,21 @@ export function namesLikelyMatch(a: string, b: string) {
   const firstB = tb[0];
   const lastB = tb[tb.length - 1];
   return firstA === firstB && lastA === lastB;
+}
+
+/**
+ * Nome só de palavras genéricas (ex. "Flash Milhas"): compara a expressão inteira.
+ * "Flash Milhas" bate com "Vinicius Araujo (FLASH MILHAS)", mas "Milhas" sozinho não bate com nada.
+ */
+function businessNamesMatch(a: string, b: string) {
+  const words = (s: string) =>
+    normalizeName(s)
+      .split(/\s+/)
+      .filter((t) => t.length > 1 && !STOP.has(t));
+  const wa = words(a);
+  const wb = words(b);
+  const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  if (short.length < 2) return false;
+  const needle = ` ${short.join(" ")} `;
+  return ` ${long.join(" ")} `.includes(needle);
 }

@@ -24,6 +24,8 @@ export type PendingSaleLite = {
   clienteNome: string;
   date: Date;
   program: string;
+  /** Só nas vendas já pagas: quando foi dada a baixa. */
+  paidAt?: Date | null;
 };
 
 export type LearnedAlias = { payerNameNorm: string; clienteId: string };
@@ -73,6 +75,16 @@ function findClienteGroupedMatch(
       continue;
     }
 
+    // Cliente sem relação com o pagador: só a soma de TODAS as pendências conta.
+    // Quem tem muitas vendas pendentes sempre tem alguma combinação que dá o valor de qualquer Pix.
+    if (!preferred) continue;
+
+    const fifo = oldestFirstPrefix(list, target, tol);
+    if (fifo) {
+      cands.push({ sales: fifo.sales, ambiguous: false, clienteSales: list, diff: fifo.diff, fullGroup: false, preferred });
+      continue;
+    }
+
     const r = searchSubsets(list, target, tol);
     if (r.best && r.best.length >= 2) {
       cands.push({
@@ -101,6 +113,28 @@ function findClienteGroupedMatch(
   const otherClienteClose =
     !top.preferred && second && second.diff <= top.diff + AMBIGUOUS_WINDOW_CENTS;
   return otherClienteClose ? { ...top, ambiguous: true } : top;
+}
+
+/**
+ * Clientes costumam pagar as vendas mais antigas primeiro: se as N mais antigas somam o Pix, é esse lote.
+ */
+function oldestFirstPrefix(
+  items: PendingSaleLite[],
+  target: number,
+  tol: number
+): { sales: PendingSaleLite[]; diff: number } | null {
+  const list = [...items].sort(
+    (a, b) => a.date.getTime() - b.date.getTime() || a.numero.localeCompare(b.numero)
+  );
+  let sum = 0;
+  for (let i = 0; i < list.length; i++) {
+    sum += list[i]!.totalCents;
+    if (i >= 1 && Math.abs(sum - target) <= tol) {
+      return { sales: list.slice(0, i + 1), diff: Math.abs(sum - target) };
+    }
+    if (sum > target + tol) break;
+  }
+  return null;
 }
 
 /** Diferença extra (centavos) em que outra combinação conta como "também bate". */
@@ -301,6 +335,62 @@ function alreadyPaidResult(sale: PendingSaleLite, parsed: ParsedPixEmail): PixMa
   };
 }
 
+/**
+ * Pix que já foi baixado em lote: vendas pagas do mesmo cliente, baixadas depois do Pix, somam o valor exato.
+ */
+function findPaidGroupMatch(
+  paidSales: PendingSaleLite[],
+  parsed: ParsedPixEmail,
+  learnedClienteIds: Set<string>,
+  pixAt: Date | null
+): PendingSaleLite[] | null {
+  const payer = parsed.payerName || "";
+  if (!paidSales.length || parsed.amountCents <= 0) return null;
+  const related = paidSales.filter((s) => {
+    if (!(learnedClienteIds.has(s.clienteId) || namesLikelyMatch(payer, s.clienteNome))) return false;
+    if (!pixAt || !s.paidAt) return true;
+    const dt = s.paidAt.getTime() - pixAt.getTime();
+    return dt >= -2 * 3_600_000 && dt <= 4 * 86_400_000;
+  });
+  if (related.length < 2) return null;
+  const list = related.sort((a, b) => b.totalCents - a.totalCents).slice(0, 40);
+  const TOL = 5;
+  const target = parsed.amountCents;
+  const picked: number[] = [];
+  let hit: number[] | null = null;
+  let nodes = 0;
+  function walk(i: number, sum: number) {
+    if (hit || ++nodes > 400_000) return;
+    if (picked.length >= 2 && Math.abs(sum - target) <= TOL) {
+      hit = [...picked];
+      return;
+    }
+    if (i >= list.length || sum > target + TOL) return;
+    picked.push(i);
+    walk(i + 1, sum + list[i]!.totalCents);
+    picked.pop();
+    walk(i + 1, sum);
+  }
+  walk(0, 0);
+  const found = hit as number[] | null;
+  return found ? found.map((k) => list[k]!) : null;
+}
+
+function alreadyPaidGroupResult(sales: PendingSaleLite[], parsed: ParsedPixEmail): PixMatchResult {
+  const total = sales.reduce((a, s) => a + s.totalCents, 0);
+  const first = sales[0]!;
+  return {
+    classification: "CLIENT_PAYMENT",
+    classificationLabel: `Já está pago — ${sales.map((s) => s.numero).join(" + ")} · ${first.clienteNome}`,
+    suggestedSales: [],
+    matchKind: "already_paid",
+    matchedTotalCents: total,
+    amountDiffCents: parsed.amountCents - total,
+    employeeName: null,
+    alreadyPaidSale: mapSale(first, parsed.amountCents, `já paga junto com ${sales.length - 1} outra(s)`),
+  };
+}
+
 function findPaidMatch(
   paidSales: PendingSaleLite[],
   parsed: ParsedPixEmail,
@@ -321,14 +411,35 @@ function findPaidMatch(
   );
 }
 
+/** Dia (Recife) em que o Pix entrou; vendas desse dia ou antes continuam valendo. */
+function recifeDay(d: Date) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Recife",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+}
+
+export function salesBeforePix<T extends { date: Date }>(sales: T[], pixAt?: Date | string | null) {
+  if (!pixAt) return sales;
+  const at = pixAt instanceof Date ? pixAt : new Date(pixAt);
+  if (!Number.isFinite(at.getTime())) return sales;
+  const day = recifeDay(at);
+  return sales.filter((s) => recifeDay(s.date) <= day);
+}
+
 export function classifyAndMatchPix(args: {
   parsed: ParsedPixEmail;
   pendingSales: PendingSaleLite[];
   employees: EmployeeLite[];
   learnedAliases?: LearnedAlias[];
   paidSales?: PendingSaleLite[];
+  /** Quando o Pix entrou: vendas lançadas depois disso não podem ter sido pagas por ele. */
+  pixAt?: Date | string | null;
 }): PixMatchResult {
-  const { parsed, pendingSales, employees, learnedAliases = [], paidSales = [] } = args;
+  const { parsed, employees, learnedAliases = [], paidSales = [] } = args;
+  const pendingSales = salesBeforePix(args.pendingSales, args.pixAt);
   const payer = parsed.payerName || "";
   const payerNorm = normalizeName(payer);
   const learnedClienteIds = new Set(
@@ -422,6 +533,16 @@ export function classifyAndMatchPix(args: {
     };
   }
 
+  // 1b) Já baixado: uma venda paga com o valor exato, ou um lote pago que soma o Pix certinho.
+  const pixAtDate = args.pixAt ? new Date(args.pixAt) : null;
+  const pixAtValid = pixAtDate && Number.isFinite(pixAtDate.getTime()) ? pixAtDate : null;
+  const paidExact = findPaidMatch(paidSales, parsed, learnedClienteIds);
+  if (paidExact && paidExact.totalCents === parsed.amountCents) {
+    return alreadyPaidResult(paidExact, parsed);
+  }
+  const paidGroup = findPaidGroupMatch(paidSales, parsed, learnedClienteIds, pixAtValid);
+  if (paidGroup) return alreadyPaidGroupResult(paidGroup, parsed);
+
   // 2) Agrupamento por cliente (soma das pendências = Pix) — antes de nome fraco / venda isolada
   const clienteGroup = findClienteGroupedMatch(pendingSales, parsed.amountCents, preferClienteIds);
   if (clienteGroup?.sales.length) {
@@ -455,7 +576,10 @@ export function classifyAndMatchPix(args: {
   for (const pool of [byLearned, byName]) {
     if (pool.length < 2) continue;
     const preferred = pool === byLearned || pool === byName;
-    const r = searchSubsets(pool, parsed.amountCents, groupAmountTolerance(parsed.amountCents, preferred));
+    const tol = groupAmountTolerance(parsed.amountCents, preferred);
+    const fifo = oldestFirstPrefix(pool, parsed.amountCents, tol);
+    if (fifo) return groupedResult(fifo.sales, parsed, learnedClienteIds);
+    const r = searchSubsets(pool, parsed.amountCents, tol);
     if (r.best?.length) {
       return groupedResult(r.best, parsed, learnedClienteIds, { ambiguous: r.ambiguous, clienteSales: pool });
     }

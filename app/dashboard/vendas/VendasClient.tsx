@@ -13,6 +13,7 @@ import {
   Ban,
   Undo2,
   Receipt,
+  Landmark,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatDateBR, formatDateTimeBR } from "@/lib/dates/brazilCalendar";
@@ -1446,6 +1447,14 @@ export default function VendasClient() {
             <MessageSquareText className="h-4 w-4 shrink-0 opacity-80" strokeWidth={2} aria-hidden />
             Cobrança Telegram
           </button>
+          <Link
+            href="/dashboard/vendas/conciliacao-pix"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50 px-4 text-sm font-medium text-emerald-900 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-100"
+            title="Pix do extrato Inter com as vendas que eles pagam, para conferir e dar baixa"
+          >
+            <Landmark className="h-4 w-4 shrink-0 opacity-80" strokeWidth={2} aria-hidden />
+            Conciliar Pix
+          </Link>
           <button
             type="button"
             onClick={openLancamentoModal}

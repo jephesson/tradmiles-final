@@ -47,6 +47,10 @@ export type PixMatchResult = {
   /** Mais de uma combinação de vendas dá o valor do Pix: não pré-marcar nenhuma. */
   ambiguous?: boolean;
   alreadyPaidSale?: PixMatchSale | null;
+  /** Explicação curta da IA (quando ela foi consultada). */
+  aiReason?: string | null;
+  /** Confiança da sugestão (regra ou IA). */
+  confidence?: "alta" | "media" | "baixa" | null;
 };
 
 export type PixAlertRow = {

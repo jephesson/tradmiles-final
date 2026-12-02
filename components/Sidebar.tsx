@@ -963,6 +963,8 @@ export default function Sidebar() {
               Painel de vendas
             </NavLink>
 
+            <NavLink href="/dashboard/vendas/conciliacao-pix">Conciliação Pix</NavLink>
+
             <NavLink href="/dashboard/vendas/compras-a-finalizar">
               Compras a finalizar
             </NavLink>

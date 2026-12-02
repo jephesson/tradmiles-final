@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { classifyAndMatchPix } from "./matchPixToPendingSales";
+import { classifyAndMatchPix, salesBeforePix } from "./matchPixToPendingSales";
 import { classifyPixWithAI, shouldUseAiMatch } from "./matchPixWithAI";
 import { interpretPixEmailWithAI } from "./interpretPixEmailWithAI";
 import { parsePixEmailText } from "./parsePixEmail";
@@ -77,13 +77,14 @@ export async function loadPaidSales(team: string) {
       date: true,
       program: true,
       clienteId: true,
+      paidAt: true,
       cliente: { select: { nome: true } },
     },
     orderBy: [{ paidAt: "desc" }, { date: "desc" }],
     take: 200,
   });
 
-  return rows.map(mapSaleLite);
+  return rows.map((r) => ({ ...mapSaleLite(r), paidAt: r.paidAt }));
 }
 
 export async function loadEmployees(team: string) {
@@ -151,8 +152,10 @@ export async function analyzeParsedPix(args: {
   team: string;
   parsed: ParsedPixEmail | null;
   useAi?: boolean;
+  /** Quando o Pix entrou (extrato / e-mail). */
+  pixAt?: Date | string | null;
 }): Promise<{ parsed: ParsedPixEmail | null; match: PixMatchResult }> {
-  const { team, useAi = true } = args;
+  const { team, useAi = true, pixAt = null } = args;
   const parsed = args.parsed;
 
   if (!parsed || parsed.direction === "OUT") {
@@ -172,10 +175,18 @@ export async function analyzeParsedPix(args: {
     employees,
     learnedAliases,
     paidSales,
+    pixAt,
   });
 
   if (useAi && shouldUseAiMatch(match, parsed)) {
-    const aiMatch = await classifyPixWithAI({ parsed, pendingSales, employees });
+    const aiMatch = await classifyPixWithAI({
+      parsed,
+      pendingSales: salesBeforePix(pendingSales, pixAt),
+      paidSales,
+      employees,
+      learnedAliases,
+      pixAt,
+    });
     if (aiMatch) match = aiMatch;
   }
 
@@ -187,8 +198,9 @@ export async function analyzePixEmailContent(args: {
   subject: string;
   body: string;
   useAi?: boolean;
+  pixAt?: Date | string | null;
 }): Promise<{ parsed: ParsedPixEmail | null; match: PixMatchResult }> {
-  const { team, subject, body, useAi = true } = args;
+  const { team, subject, body, useAi = true, pixAt = null } = args;
 
   let parsed = parsePixEmailText(subject, body);
   if (!parsed && useAi) {
@@ -199,7 +211,7 @@ export async function analyzePixEmailContent(args: {
     if (ai?.payerName) parsed = { ...parsed, payerName: ai.payerName, source: "openai" };
   }
 
-  return analyzeParsedPix({ team, parsed, useAi });
+  return analyzeParsedPix({ team, parsed, useAi, pixAt });
 }
 
 export function buildPixAlertRow(args: {

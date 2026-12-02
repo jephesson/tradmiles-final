@@ -84,6 +84,7 @@ async function listFromExtrato(team: string, days: number, limit: number) {
       employees,
       learnedAliases,
       paidSales,
+      pixAt: tx.occurredAt,
     });
     const who = tx.payerName || "pagador não identificado";
     return buildPixAlertRow({
@@ -149,6 +150,7 @@ export async function GET(req: Request) {
           employees,
           learnedAliases,
           paidSales,
+          pixAt: row.internalDate,
         });
 
         return buildPixAlertRow({
@@ -205,6 +207,7 @@ export async function POST(req: Request) {
         team: session.team,
         parsed: tx.parsed,
         useAi: true,
+        pixAt: tx.occurredAt,
       });
       if (!result.parsed) {
         return bad("Este lançamento não é um Pix recebido elegível para alerta.", 404);
@@ -236,6 +239,7 @@ export async function POST(req: Request) {
         subject: stored.subject,
         body: stored.bodyText || stored.snippet,
         useAi: true,
+        pixAt: stored.internalDate,
       });
 
       if (!result.parsed) {
