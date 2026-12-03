@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { Prisma, SalePaymentStatus } from "@prisma/client";
+import { LoyaltyProgram, Prisma, SalePaymentStatus } from "@prisma/client";
 import { triggerEmployeePayoutAutoCompute } from "@/lib/payouts/autoCompute";
 import { saleMeetsCedenteMinPts } from "@/lib/vendas/cedenteMinPts";
 import {
@@ -9,6 +9,7 @@ import {
   affiliateProfitBaseCents,
 } from "@/lib/affiliates/commission";
 import {
+  BLOCK_HISTORY_PAX_LIMIT,
   calcBonusCents,
   calcCommissionCents,
   calcPointsValueCents,
@@ -35,6 +36,7 @@ import {
 } from "@/lib/payouts/purchaseRateio";
 import { readSessionCookie } from "@/lib/session";
 import { loadValidatedHolidayISOs } from "@/lib/agenda/validatedHolidays";
+import { loadEmissionsPanel } from "@/lib/emissions/panelData";
 import { defaultCardForSocio, emissorMayUseCard } from "@/lib/emissores";
 
 export const runtime = "nodejs";
@@ -450,6 +452,35 @@ export async function POST(req: Request) {
       });
       if (!ced) throw new Error("Cedente não encontrado.");
       if (ced.status !== "APPROVED") throw new Error("Cedente não aprovado.");
+
+      // Conta que já teve bloqueio neste programa: no máximo 24 passageiros na janela.
+      const hadBlock = await tx.blockedAccount.findFirst({
+        where: { cedenteId, program },
+        select: { id: true },
+      });
+      if (hadBlock) {
+        let used = 0;
+        if (program === "LATAM") {
+          const panel = await loadEmissionsPanel({
+            team: sessionTeam,
+            program: LoyaltyProgram.LATAM,
+            months: 13,
+            cedenteIds: [cedenteId],
+          });
+          used = clampInt(panel.rows.find((r) => r.cedenteId === cedenteId)?.total);
+        } else {
+          const usage = await tx.emissionEvent.aggregate({
+            where: { cedenteId, program, issuedAt: { gte: startOfYear(), lt: endOfYearExclusive() } },
+            _sum: { passengersCount: true },
+          });
+          used = clampInt(usage._sum.passengersCount);
+        }
+        if (used + passengers > BLOCK_HISTORY_PAX_LIMIT) {
+          throw new Error(
+            `Esta conta já teve bloqueio na ${program}: o limite é ${BLOCK_HISTORY_PAX_LIMIT} passageiros e ela já tem ${used}. Esta venda levaria a ${used + passengers}.`
+          );
+        }
+      }
 
       if (ced.impedirBloqueioPax) {
         const yearStart = startOfYear();

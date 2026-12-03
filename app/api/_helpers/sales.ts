@@ -26,6 +26,14 @@ export function passengerLimit(program: Program) {
   return 25;
 }
 
+/** Conta que já teve bloqueio no programa: no máximo 24 passageiros (1 de folga). */
+export const BLOCK_HISTORY_PAX_LIMIT = 24;
+
+export function passengerLimitFor(program: Program, hadBlock: boolean) {
+  const base = passengerLimit(program);
+  return hadBlock ? Math.min(base, BLOCK_HISTORY_PAX_LIMIT) : base;
+}
+
 export function pointsField(program: Program) {
   if (program === "LATAM") return "pontosLatam";
   if (program === "SMILES") return "pontosSmiles";

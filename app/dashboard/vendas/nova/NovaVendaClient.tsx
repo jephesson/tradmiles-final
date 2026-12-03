@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
+  ShieldAlert,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -339,8 +340,6 @@ const BTN_GHOST =
   "inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:pointer-events-none disabled:opacity-50";
 const SECTION =
   "relative overflow-hidden rounded-2xl border border-slate-200/80 bg-gradient-to-br from-white to-slate-50/60 shadow-sm shadow-slate-200/35";
-const TABLE_HEAD =
-  "bg-slate-50/95 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-200/80";
 
 function StepSection({
   step,
@@ -665,6 +664,8 @@ export default function NovaVendaClient({
 
   // Popup biometria / acesso (LATAM e Smiles, após selecionar cedente)
   const [biometriaModalOpen, setBiometriaModalOpen] = useState(false);
+  /** Conta com histórico de bloqueio esperando confirmação antes de ser usada. */
+  const [blockWarn, setBlockWarn] = useState<Suggestion | null>(null);
   const [latamEmissionUnlocked, setLatamEmissionUnlocked] = useState(false);
   /** Link de pagamento gerado no wizard — permanece na tela de emissão. */
   const [pagamentoLinkReady, setPagamentoLinkReady] = useState<string | null>(null);
@@ -769,13 +770,6 @@ export default function NovaVendaClient({
     [affiliateProfitPreview.profitCents, affiliateCommissionPreviewCents]
   );
 
-  // ✅ ajuste de PAX disponível (após esta venda) — usando passengersNeeded da sugestão
-  const selPaxAfter = useMemo(() => {
-    if (!sel) return 0;
-    const after =
-      (sel.availablePassengersYear || 0) - (sel.passengersNeeded || 0);
-    return after;
-  }, [sel]);
 
   function badgeClass(priorityLabel: Suggestion["priorityLabel"]) {
     return priorityLabel === "MAX"
@@ -785,6 +779,14 @@ export default function NovaVendaClient({
       : priorityLabel === "INELIGIVEL"
       ? "bg-rose-50 border-rose-200 text-rose-700"
       : "bg-amber-50 border-amber-200 text-amber-700";
+  }
+
+  function requestSuggestion(s: Suggestion) {
+    if (s.cedente.historicoBloqueio) {
+      setBlockWarn(s);
+      return;
+    }
+    selectSuggestion(s);
   }
 
   function selectSuggestion(s: Suggestion) {
@@ -1134,7 +1136,7 @@ export default function NovaVendaClient({
             nextList = nextList.filter(
               (s) =>
                 !(
-                  s.cedente.impedirBloqueioPax &&
+                  (s.cedente.impedirBloqueioPax || s.cedente.historicoBloqueio) &&
                   s.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")
                 )
             );
@@ -2836,31 +2838,9 @@ export default function NovaVendaClient({
                     );
                   })()}
 
-                  {/* ✅ PAX disponível AJUSTADO (APÓS esta venda) */}
-                  <span className="rounded-full border bg-white px-2 py-1">
-                    PAX após:{" "}
-                    <b
-                      className={cn(
-                        "tabular-nums",
-                        selPaxAfter < 0 ||
-                          sel.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")
-                          ? "text-rose-600"
-                          : ""
-                      )}
-                    >
-                      {fmtInt(Math.max(0, selPaxAfter))}
-                    </b>{" "}
-                    <span className="text-slate-500">
-                      (agora {fmtInt(sel.availablePassengersYear)} • usados{" "}
-                      {fmtInt(sel.usedPassengersYear)}/{fmtInt(sel.paxLimit)}
-                      {program === "LATAM" ? " • 365d" : ""} • consome{" "}
-                      {fmtInt(sel.passengersNeeded)})
-                    </span>
-                  </span>
-
                   <span className="rounded-full border bg-white px-2 py-1">
                     Sobra:{" "}
-                    <b className="tabular-nums">{fmtInt(sel.leftoverPoints)}</b>
+                    <b className="tabular-nums">{fmtInt(sel.leftoverPoints)}</b> pts
                   </span>
 
                   <span
@@ -2872,6 +2852,21 @@ export default function NovaVendaClient({
                     {sel.priorityLabel}
                   </span>
                 </div>
+
+                <div className="mt-3 max-w-md rounded-xl border border-slate-200 bg-white p-3">
+                  <CpfMeter
+                    used={sel.usedPassengersYear}
+                    need={sel.passengersNeeded}
+                    limit={sel.paxLimit}
+                    overflow={sel.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")}
+                  />
+                </div>
+                {sel.cedente.historicoBloqueio ? (
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
+                    <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
+                    Conta já teve bloqueio · máx {sel.paxLimit} CPFs
+                  </div>
+                ) : null}
 
                 {sel.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS") ? (
                   <div className="mt-2 text-[11px] text-rose-600">
@@ -3143,277 +3138,212 @@ export default function NovaVendaClient({
               )}
             </div>
 
-            <div className="overflow-x-auto bg-white">
-              <table className="w-full text-sm">
-                <thead className={TABLE_HEAD}>
-                  <tr>
-                    <th className="px-4 py-3 w-[320px]">Cedente</th>
-                    <th className="px-4 py-3 w-[200px]">Responsável</th>
-                    <th className="px-4 py-3 text-right w-[160px]">Pts usados</th>
-                    <th className="px-4 py-3 text-right w-[120px]">Pts</th>
-                    <th className="px-4 py-3 text-right w-[150px]" title="Milheiro residual: custo que falta cobrir ÷ pontos que restam">Milheiro resid.</th>
-                    <th className="px-4 py-3 text-right w-[260px]">PAX disp. (após)</th>
-                    <th className="px-4 py-3 text-right w-[120px]">Sobra</th>
-                    <th className="px-4 py-3 w-[120px]">Prior.</th>
-                    <th className="px-4 py-3 w-[120px]" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {!loadingSug && suggestions.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">
-                        Informe pontos e passageiros para ver sugestões.
-                      </td>
-                    </tr>
-                  ) : null}
+            <div className="bg-white">
+              <div className="hidden border-b border-slate-200/80 bg-slate-50/70 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 lg:grid lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.75fr)_auto] lg:gap-5 sm:px-6">
+                <div>Conta</div>
+                <div>CPFs (passageiros{program === "LATAM" ? " · 365 dias" : " · no ano"})</div>
+                <div>Pontos</div>
+                <div className="text-right">Milheiro residual</div>
+                <div className="w-[92px]" />
+              </div>
 
-                  {!loadingSug &&
-                  suggestions.length > 0 &&
-                  visibleSuggestions.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">
-                        Nenhum cedente encontrado para essa busca.
-                      </td>
-                    </tr>
-                  ) : null}
+              {!loadingSug && suggestions.length === 0 ? (
+                <div className="px-4 py-12 text-center text-sm text-slate-500">
+                  Informe pontos e passageiros para ver sugestões.
+                </div>
+              ) : null}
 
-                  {visibleSuggestions.map((s, idx) => {
-                    const badge = badgeClass(s.priorityLabel);
-                    const paxAfter =
-                      (s.availablePassengersYear || 0) -
-                      (s.passengersNeeded || 0);
-                    const paxAfterClamped = Math.max(0, paxAfter);
-                    const waContact = waMap[s.cedente.id] || null;
-                    const waHref = buildWhatsAppUrlFromContact(
-                      waContact,
-                      biometriaDisponivelWaMsg(s.cedente.nomeCompleto, me?.name)
-                    );
-                    const sugPts =
-                      s.suggestedPtsPerPax ??
-                      suggestedPtsPerPaxFrom(s.pts, s.availablePassengersYear);
-                    const usedPerPax = salePtsPerPax(s.pointsNeeded, s.passengersNeeded);
-                    const belowAvg = isBelowSuggestedAvg(s);
-                    const rowLoss =
-                      milheiroCents > 0 &&
-                      s.residualMilheiroCents != null &&
-                      milheiroCents < s.residualMilheiroCents;
+              {!loadingSug && suggestions.length > 0 && visibleSuggestions.length === 0 ? (
+                <div className="px-4 py-12 text-center text-sm text-slate-500">
+                  Nenhum cedente encontrado para essa busca.
+                </div>
+              ) : null}
 
-                    return (
-                      <tr
-                        key={`${sugAnimKey}:${s.cedente.id}`}
-                        className={cn(
-                          "tm-row-in border-b transition last:border-b-0",
-                          rowLoss
-                            ? "border-rose-200 bg-rose-50 shadow-[inset_4px_0_0_0_#e11d48] hover:bg-rose-100/70"
-                            : "border-slate-100 hover:bg-slate-50/80"
+              <div className="divide-y divide-slate-100">
+                {visibleSuggestions.map((s, idx) => {
+                  const waContact = waMap[s.cedente.id] || null;
+                  const waHref = buildWhatsAppUrlFromContact(
+                    waContact,
+                    biometriaDisponivelWaMsg(s.cedente.nomeCompleto, me?.name)
+                  );
+                  const sugPts =
+                    s.suggestedPtsPerPax ?? suggestedPtsPerPaxFrom(s.pts, s.availablePassengersYear);
+                  const usedPerPax = salePtsPerPax(s.pointsNeeded, s.passengersNeeded);
+                  const belowAvg = isBelowSuggestedAvg(s);
+                  const rowLoss =
+                    milheiroCents > 0 &&
+                    s.residualMilheiroCents != null &&
+                    milheiroCents < s.residualMilheiroCents;
+                  const blocked = Boolean(s.cedente.historicoBloqueio);
+
+                  return (
+                    <div
+                      key={`${sugAnimKey}:${s.cedente.id}`}
+                      className={cn(
+                        "tm-row-in grid gap-4 px-5 py-4 transition sm:px-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.75fr)_auto] lg:items-center lg:gap-5",
+                        rowLoss
+                          ? "bg-rose-50/70 shadow-[inset_4px_0_0_0_#e11d48]"
+                          : blocked
+                            ? "bg-red-50/40 shadow-[inset_4px_0_0_0_#dc2626]"
+                            : "hover:bg-slate-50/70"
+                      )}
+                      title={rowLoss ? "Vendendo abaixo do milheiro residual: dá prejuízo nesta conta" : undefined}
+                      style={{ animationDelay: `${Math.min(idx, 40) * 35}ms` }}
+                    >
+                      {/* Conta */}
+                      <div className="flex min-w-0 items-start gap-3">
+                        {waHref ? (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/90 transition hover:bg-emerald-100"
+                            title="WhatsApp: perguntar disponibilidade para biometria"
+                            aria-label={`WhatsApp — ${s.cedente.nomeCompleto}`}
+                          >
+                            <MessageCircle className="h-4 w-4" strokeWidth={2.25} />
+                          </a>
+                        ) : (
+                          <span
+                            className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400 ring-1 ring-slate-200/90"
+                            title="Sem WhatsApp cadastrado"
+                            aria-hidden
+                          >
+                            <MessageCircle className="h-4 w-4" strokeWidth={2.25} />
+                          </span>
                         )}
-                        title={rowLoss ? "Vendendo abaixo do milheiro residual: dá prejuízo nesta conta" : undefined}
-                        style={{ animationDelay: `${Math.min(idx, 40) * 35}ms` }}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex items-start gap-2">
-                            {waHref ? (
-                              <a
-                                href={waHref}
-                                target="_blank"
-                                rel="noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/90 transition hover:bg-emerald-100"
-                                title="WhatsApp: perguntar disponibilidade para biometria"
-                                aria-label={`WhatsApp — ${s.cedente.nomeCompleto}`}
-                              >
-                                <MessageCircle className="h-3.5 w-3.5" strokeWidth={2.25} />
-                              </a>
-                            ) : (
+                        <div className="min-w-0">
+                          <div className="font-semibold leading-snug text-slate-900">{s.cedente.nomeCompleto}</div>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {s.cedente.identificador} · {s.cedente.owner.name.split(" ")[0]} (@{s.cedente.owner.login})
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {blocked ? (
                               <span
-                                className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400 ring-1 ring-slate-200/90"
-                                title="Sem WhatsApp cadastrado"
-                                aria-hidden
+                                className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm"
+                                title={`Esta conta já foi bloqueada na ${s.program}. Limite de ${s.paxLimit} passageiros.`}
                               >
-                                <MessageCircle className="h-3.5 w-3.5" strokeWidth={2.25} />
+                                <ShieldAlert className="h-3 w-3" strokeWidth={2.5} aria-hidden />
+                                Já teve bloqueio · máx {s.paxLimit} CPFs
                               </span>
-                            )}
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 font-medium">
-                                <span className="min-w-0">{s.cedente.nomeCompleto}</span>
-                                {s.cedente.historicoBloqueio ? (
+                            ) : null}
+                            <span
+                              className={cn(
+                                "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                                badgeClass(s.priorityLabel)
+                              )}
+                              title="Prioridade pela sobra de pontos"
+                            >
+                              {s.priorityLabel}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* CPFs */}
+                      <CpfMeter
+                        used={s.usedPassengersYear}
+                        need={s.passengersNeeded}
+                        limit={s.paxLimit}
+                        overflow={s.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")}
+                      />
+
+                      {/* Pontos */}
+                      <PointsMeter
+                        have={s.pts}
+                        need={s.pointsNeeded}
+                        perPax={usedPerPax}
+                        suggestedPerPax={belowAvg ? sugPts : 0}
+                      />
+
+                      {/* Milheiro residual */}
+                      <div className="lg:text-right">
+                        {s.residualMilheiroCents != null ? (
+                          (() => {
+                            const resid = s.residualMilheiroCents;
+                            const orig = s.compraMilheiroCents || 0;
+                            const hasSale = milheiroCents > 0;
+                            const loss = hasSale && milheiroCents < resid;
+                            const marginCents = hasSale ? milheiroCents - resid : 0;
+                            return (
+                              <div
+                                className="leading-tight"
+                                title={[
+                                  `Compra ${s.compraNumero || ""}${
+                                    (s.comprasAbertas || 0) > 1 ? ` (+${(s.comprasAbertas || 0) - 1} liberada)` : ""
+                                  }: milheiro original ${fmtMoneyBR(orig)}.`,
+                                  (s.soldPointsFromCompra || 0) > 0
+                                    ? `Já vendido: ${fmtInt(s.soldPointsFromCompra || 0)} pts por ${fmtMoneyBR(
+                                        s.soldValueFromCompraCents || 0
+                                      )}. Falta cobrir ${fmtMoneyBR(s.residualCostCents || 0)} com ${fmtInt(
+                                        s.pts
+                                      )} pts → residual ${fmtMoneyBR(resid)}/mil.`
+                                    : "Nada vendido ainda desta compra: residual = milheiro original.",
+                                ].join(" ")}
+                              >
+                                <div className="text-[11px] text-slate-500 lg:hidden">Milheiro residual</div>
+                                <span
+                                  className={cn("tabular-nums text-base font-bold", loss ? "text-rose-700" : "text-slate-900")}
+                                >
+                                  {fmtMoneyBR(resid)}
+                                </span>
+                                <div className="text-[11px] text-slate-500">
+                                  {(s.soldPointsFromCompra || 0) > 0 ? (
+                                    <>
+                                      compra <span className="line-through">{fmtMoneyBR(orig)}</span>
+                                    </>
+                                  ) : (
+                                    s.compraNumero
+                                  )}
+                                </div>
+                                {hasSale ? (
                                   <span
-                                    className="shrink-0 text-base font-bold leading-none text-red-600"
-                                    title={`Histórico de bloqueio na ${s.program}`}
-                                    aria-label={`Letra B: histórico de bloqueio na ${s.program}`}
+                                    className={cn(
+                                      "mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-bold",
+                                      loss ? "bg-rose-600 text-white" : "bg-emerald-100 text-emerald-800"
+                                    )}
                                   >
-                                    B
+                                    {loss ? `Prejuízo ${fmtMoneyBR(-marginCents)}/mil` : `+${fmtMoneyBR(marginCents)}/mil`}
                                   </span>
                                 ) : null}
                               </div>
-                              <div className="text-xs text-slate-500">{s.cedente.identificador}</div>
-                              {s.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS") ? (
-                                <div className="mt-1 text-[11px] text-rose-600">
-                                  {PASSENGER_ALERT_MESSAGE}
-                                </div>
-                              ) : null}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{s.cedente.owner.name}</div>
-                          <div className="text-xs text-slate-500">@{s.cedente.owner.login}</div>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {usedPerPax > 0 ? (
-                            <div
-                              className={cn(
-                                "leading-tight",
-                                belowAvg ? "text-amber-800" : "text-slate-900"
-                              )}
-                              title={
-                                sugPts > 0
-                                  ? `Esta venda: ${fmtInt(usedPerPax)} pts/pax. Sugestão da conta: ${fmtInt(sugPts)} pts/pax (estoque ÷ PAX livres − 1).`
-                                  : `Pontos desta venda ÷ passageiros = ${fmtInt(s.pointsNeeded)} ÷ ${fmtInt(s.passengersNeeded)}`
-                              }
-                            >
-                              <span className="tabular-nums text-sm font-bold">
-                                {fmtInt(usedPerPax)}
-                              </span>
-                              <span
-                                className={cn(
-                                  "text-[11px] font-semibold",
-                                  belowAvg ? "text-amber-700" : "text-slate-500"
-                                )}
-                              >
-                                /Por pax
-                              </span>
-                              {belowAvg && sugPts > 0 ? (
-                                <div className="mt-0.5 text-[11px] font-medium text-amber-700">
-                                  abaixo de {fmtInt(sugPts)}
-                                </div>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums font-medium">
-                          {fmtInt(s.pts)}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          {s.residualMilheiroCents != null ? (
-                            (() => {
-                              const resid = s.residualMilheiroCents;
-                              const orig = s.compraMilheiroCents || 0;
-                              const hasSale = milheiroCents > 0;
-                              const loss = hasSale && milheiroCents < resid;
-                              const marginCents = hasSale ? milheiroCents - resid : 0;
-                              return (
-                                <div
-                                  className="leading-tight"
-                                  title={[
-                                    `Compra ${s.compraNumero || ""}${
-                                      (s.comprasAbertas || 0) > 1 ? ` (+${(s.comprasAbertas || 0) - 1} liberada)` : ""
-                                    }: milheiro original ${fmtMoneyBR(orig)}.`,
-                                    (s.soldPointsFromCompra || 0) > 0
-                                      ? `Já vendido: ${fmtInt(s.soldPointsFromCompra || 0)} pts por ${fmtMoneyBR(
-                                          s.soldValueFromCompraCents || 0
-                                        )}. Falta cobrir ${fmtMoneyBR(s.residualCostCents || 0)} com ${fmtInt(
-                                          s.pts
-                                        )} pts → residual ${fmtMoneyBR(resid)}/mil.`
-                                      : "Nada vendido ainda desta compra: residual = milheiro original.",
-                                  ].join(" ")}
-                                >
-                                  <span
-                                    className={cn(
-                                      "tabular-nums text-sm font-bold",
-                                      loss ? "text-rose-700" : "text-slate-900"
-                                    )}
-                                  >
-                                    {fmtMoneyBR(resid)}
-                                  </span>
-                                  <div className="text-[11px] text-slate-500">
-                                    {(s.soldPointsFromCompra || 0) > 0 ? (
-                                      <>
-                                        compra <span className="line-through">{fmtMoneyBR(orig)}</span>
-                                      </>
-                                    ) : (
-                                      s.compraNumero
-                                    )}
-                                  </div>
-                                  {hasSale ? (
-                                    <span
-                                      className={cn(
-                                        "mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-bold",
-                                        loss
-                                          ? "bg-rose-600 text-white"
-                                          : "bg-emerald-100 text-emerald-800"
-                                      )}
-                                    >
-                                      {loss
-                                        ? `Prejuízo ${fmtMoneyBR(-marginCents)}/mil`
-                                        : `+${fmtMoneyBR(marginCents)}/mil`}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              );
-                            })()
-                          ) : (
-                            <span className="text-xs text-slate-400" title="Sem compra liberada para este programa">
-                              sem compra
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums">
-                          <span
-                            className={cn(
-                              paxAfter < 0 ||
-                                s.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")
-                                ? "text-rose-600 font-semibold"
-                                : ""
-                            )}
-                          >
-                            {fmtInt(paxAfterClamped)}
+                            );
+                          })()
+                        ) : (
+                          <span className="text-xs text-slate-400" title="Sem compra liberada para este programa">
+                            sem compra
                           </span>
-                          <span className="text-xs text-slate-500">
-                            {" "}
-                            (agora {fmtInt(s.availablePassengersYear)} • usados{" "}
-                            {fmtInt(s.usedPassengersYear)}/{fmtInt(s.paxLimit)}
-                            {program === "LATAM" ? " • 365d" : ""} • consome{" "}
-                            {fmtInt(s.passengersNeeded)})
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums">{fmtInt(s.leftoverPoints)}</td>
-                        <td className="px-4 py-3">
-                          <span className={cn("inline-flex rounded-full border px-2 py-1 text-xs", badge)}>
-                            {s.priorityLabel}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            disabled={!s.eligible}
-                            onClick={() => selectSuggestion(s)}
-                            className={cn(
-                              BTN_PRIMARY,
-                              "h-9 px-3 text-xs",
-                              !s.eligible && "pointer-events-none opacity-40"
-                            )}
-                          >
-                            Usar
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                        )}
+                      </div>
 
-                  {loadingSug ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">
-                        <span className="inline-flex items-center justify-center gap-2">
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                          Carregando sugestões…
-                        </span>
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
+                      <div className="flex lg:justify-end">
+                        <button
+                          type="button"
+                          disabled={!s.eligible}
+                          onClick={() => requestSuggestion(s)}
+                          className={cn(
+                            BTN_PRIMARY,
+                            "h-10 w-full px-5 text-sm lg:w-[92px]",
+                            !s.eligible && "pointer-events-none opacity-40"
+                          )}
+                        >
+                          Usar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {loadingSug ? (
+                <div className="px-4 py-12 text-center text-sm text-slate-500">
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                    Carregando sugestões…
+                  </span>
+                </div>
+              ) : null}
             </div>
           </>
         )}
@@ -4345,6 +4275,61 @@ export default function NovaVendaClient({
         />
       ) : null}
 
+      {/* Conta que já teve bloqueio: confirmar antes de usar */}
+      {blockWarn ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-5 shadow-2xl shadow-slate-900/20 sm:p-6">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
+                <ShieldAlert className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-lg font-bold tracking-tight text-slate-900">Esta conta já teve bloqueio</div>
+                <div className="mt-1 text-sm text-slate-600">
+                  <b>{blockWarn.cedente.nomeCompleto}</b> já foi bloqueada na {blockWarn.program}. Para não arriscar de
+                  novo, ela fica limitada a <b>{blockWarn.paxLimit} passageiros</b>
+                  {blockWarn.program === "LATAM" ? " em 365 dias" : " no ano"}.
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
+              <div className="rounded-xl bg-slate-50 p-2">
+                <div className="text-[11px] uppercase tracking-wide text-slate-500">Já usados</div>
+                <div className="text-lg font-bold text-slate-900">{fmtInt(blockWarn.usedPassengersYear)}</div>
+              </div>
+              <div className="rounded-xl bg-slate-50 p-2">
+                <div className="text-[11px] uppercase tracking-wide text-slate-500">Esta venda</div>
+                <div className="text-lg font-bold text-slate-900">+{fmtInt(blockWarn.passengersNeeded)}</div>
+              </div>
+              <div className="rounded-xl bg-red-50 p-2">
+                <div className="text-[11px] uppercase tracking-wide text-red-600">Fica com</div>
+                <div className="text-lg font-bold text-red-700">
+                  {fmtInt(blockWarn.usedPassengersYear + blockWarn.passengersNeeded)}/{fmtInt(blockWarn.paxLimit)}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => setBlockWarn(null)} className={BTN_SECONDARY}>
+                Escolher outra conta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const s = blockWarn;
+                  setBlockWarn(null);
+                  selectSuggestion(s);
+                }}
+                className={BTN_PRIMARY}
+              >
+                Usar mesmo assim
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* ✅ MODAL CADASTRO RÁPIDO */}
       {clienteModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
@@ -4936,6 +4921,137 @@ function CopyField({
 
       <div className="mt-1 font-mono text-sm text-slate-800 break-all">
         {showValue || <span className="text-slate-400">—</span>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Réguas da escolha de cedente ---------- */
+
+/**
+ * Um quadradinho por CPF do limite: cinza = já usado, azul = esta venda, verde = sobra depois.
+ * Vermelho quando a venda passa do limite.
+ */
+function CpfMeter({
+  used,
+  need,
+  limit,
+  overflow,
+  compact = false,
+}: {
+  used: number;
+  need: number;
+  limit: number;
+  overflow?: boolean;
+  compact?: boolean;
+}) {
+  const u = Math.max(0, Math.trunc(used || 0));
+  const n = Math.max(0, Math.trunc(need || 0));
+  const lim = Math.max(1, Math.trunc(limit || 25));
+  const after = lim - u - n;
+  const over = overflow || after < 0;
+  const free = Math.max(0, after);
+  const cells = Math.max(lim, u + n);
+
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="text-sm">
+          <span className="text-slate-500">Usa </span>
+          <b className={cn("tabular-nums", over ? "text-rose-700" : "text-sky-700")}>{n}</b>
+          <span className="text-slate-500"> CPF{n === 1 ? "" : "s"} · </span>
+          {over ? (
+            <b className="text-rose-700">passa {fmtInt(-after)} do limite</b>
+          ) : (
+            <>
+              <span className="text-slate-500">sobram </span>
+              <b className={cn("tabular-nums", free === 0 ? "text-amber-700" : "text-emerald-700")}>{free}</b>
+            </>
+          )}
+        </div>
+        <div className="shrink-0 text-[11px] tabular-nums text-slate-400">
+          {Math.min(u + n, cells)}/{lim}
+        </div>
+      </div>
+      <div
+        className={cn("mt-1.5 grid gap-[3px]", compact ? "max-w-[260px]" : "")}
+        style={{ gridTemplateColumns: `repeat(${cells}, minmax(0, 1fr))` }}
+        aria-label={`${u} CPFs já usados, ${n} nesta venda, ${free} sobram de ${lim}`}
+      >
+        {Array.from({ length: cells }).map((_, i) => {
+          const kind = i < u ? "used" : i < u + n ? (i >= lim ? "over" : "sale") : "free";
+          return (
+            <span
+              key={i}
+              className={cn(
+                "h-2.5 rounded-[3px]",
+                kind === "used" && "bg-slate-300",
+                kind === "sale" && (over ? "bg-rose-500" : "bg-sky-500"),
+                kind === "over" && "bg-rose-600",
+                kind === "free" && "bg-emerald-100 ring-1 ring-inset ring-emerald-300"
+              )}
+            />
+          );
+        })}
+      </div>
+      <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
+        <span>
+          <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-slate-300 align-middle" />
+          {u} já usado{u === 1 ? "" : "s"}
+        </span>
+        <span>
+          <span className={cn("mr-1 inline-block h-2 w-2 rounded-sm align-middle", over ? "bg-rose-500" : "bg-sky-500")} />
+          {n} nesta venda
+        </span>
+        <span>
+          <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-emerald-200 align-middle" />
+          {free} livre{free === 1 ? "" : "s"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Barra de pontos: quanto a venda leva do saldo e quanto sobra. */
+function PointsMeter({
+  have,
+  need,
+  perPax,
+  suggestedPerPax,
+}: {
+  have: number;
+  need: number;
+  perPax: number;
+  suggestedPerPax: number;
+}) {
+  const h = Math.max(0, have || 0);
+  const nd = Math.max(0, need || 0);
+  const left = h - nd;
+  const pct = h > 0 ? Math.min(100, (nd / h) * 100) : 100;
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
+        <div>
+          <span className="text-slate-500">Sobram </span>
+          <b className={cn("tabular-nums", left < 0 ? "text-rose-700" : "text-slate-900")}>{fmtInt(left)}</b>
+          <span className="text-slate-500"> pts</span>
+        </div>
+        <div className="shrink-0 text-[11px] tabular-nums text-slate-400">de {fmtInt(h)}</div>
+      </div>
+      <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-emerald-100 ring-1 ring-inset ring-emerald-200">
+        <div className="h-full rounded-full bg-sky-500" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="mt-1 text-[11px] text-slate-500">
+        {perPax > 0 ? (
+          <>
+            {fmtInt(perPax)} pts por CPF
+            {suggestedPerPax > 0 ? (
+              <span className="font-semibold text-amber-700"> · abaixo da média {fmtInt(suggestedPerPax)}</span>
+            ) : null}
+          </>
+        ) : (
+          `${fmtInt(nd)} pts nesta venda`
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { clampInt, endOfYearExclusive, passengerLimit, pointsField, startOfYear } from "../../_helpers/sales";
+import { clampInt, endOfYearExclusive, passengerLimitFor, pointsField, startOfYear } from "../../_helpers/sales";
 import { saleMeetsCedenteMinPts } from "@/lib/vendas/cedenteMinPts";
 import { purchaseNumeroVariants, pvSemTaxaFromSaleFields } from "@/lib/payouts/purchaseFinalizeMetrics";
 
@@ -43,8 +43,6 @@ export async function GET(req: Request) {
 
   const yearStart = startOfYear();
   const yearEnd = endOfYearExclusive();
-  const paxLimit = passengerLimit(program);
-
   // bloqueios ABERTOS para esse programa
   const blocked = await prisma.blockedAccount.findMany({
     where: { status: "OPEN", program },
@@ -117,6 +115,8 @@ export async function GET(req: Request) {
       };
       const pts = clampInt(ptsByProgram[field]);
       const used = usedMap.get(c.id) || 0;
+      const hadBlock = blockHistorySet.has(c.id);
+      const paxLimit = passengerLimitFor(program, hadBlock);
       const availablePax = Math.max(0, paxLimit - used);
 
       const leftoverPoints = pts - pointsNeeded;
@@ -171,7 +171,14 @@ export async function GET(req: Request) {
         ],
       };
     })
-    .filter((r) => !(r.cedente.impedirBloqueioPax && r.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")))
+    // Impedir bloqueio ou conta que já teve bloqueio: nunca passar do limite de passageiros.
+    .filter(
+      (r) =>
+        !(
+          (r.cedente.impedirBloqueioPax || r.cedente.historicoBloqueio) &&
+          r.alerts.includes("PASSAGEIROS_ESTOURADOS_COM_PONTOS")
+        )
+    )
     .filter((r) =>
       saleMeetsCedenteMinPts({
         minSellPtsPerPax: r.cedente.minSellPtsPerPax,
