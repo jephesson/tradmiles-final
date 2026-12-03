@@ -449,6 +449,7 @@ export default function VendasClient() {
         isCancelFine: saleHasUnpaidCancelFine(r),
         clienteNome: r.cliente?.nome || null,
         firstPassengerLastName: r.firstPassengerLastName || null,
+        date: r.date,
       })),
     });
     setChargeMsg(msg);
@@ -2557,7 +2558,7 @@ export default function VendasClient() {
               />
               <div className="mt-2 text-[11px] text-slate-500">
                 {chargeMsgKind === "pending"
-                  ? "Lista curta para colar no Telegram: localizador, descrição, valor e total."
+                  ? "Lista curta para colar no Telegram, separada por dia: localizador, descrição, valor, subtotal do dia e total."
                   : "Mesma mensagem do final da venda (valores, PIX Vias Aéreas e avisos)."}
               </div>
             </div>

@@ -133,7 +133,26 @@ export type PendingTelegramChargeLine = {
   isCancelFine?: boolean;
   clienteNome?: string | null;
   firstPassengerLastName?: string | null;
+  /** Data da venda (ISO): a mensagem agrupa por dia. */
+  date?: string | null;
 };
+
+const WEEKDAYS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+/** Chave do dia (AAAA-MM-DD, horário de Recife) e rótulo "02/12 (terça)". */
+function pendingDay(iso: string | null | undefined) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || !Number.isFinite(d.getTime())) return { key: "9999-99-99", label: "Sem data" };
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Recife",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+  const [y, m, day] = parts.split("-");
+  const wd = WEEKDAYS[new Date(Date.UTC(Number(y), Number(m) - 1, Number(day))).getUTCDay()];
+  return { key: parts, label: `${day}/${m} (${wd})` };
+}
 
 function briefPendingDesc(line: PendingTelegramChargeLine, withCliente: boolean) {
   const bits: string[] = [];
@@ -167,14 +186,34 @@ export function buildPendingTelegramChargeMessage(args: {
   out.push(headerCliente ? `Cobrança pendente — ${headerCliente}` : "Cobrança pendente");
   out.push("");
 
-  let total = 0;
+  // Agrupa por dia da venda, do mais antigo para o mais novo, com o subtotal de cada dia.
+  const groups = new Map<string, { label: string; lines: PendingTelegramChargeLine[] }>();
   for (const line of items) {
-    const amount = Math.max(0, Math.floor(Number(line.amountCents) || 0));
-    total += amount;
-    const loc = String(line.locator || "").trim().toUpperCase() || String(line.numero || "").trim();
-    const desc = briefPendingDesc(line, withCliente);
-    out.push(desc ? `${loc} — ${desc} — ${fmtMoneyBR(amount)}` : `${loc} — ${fmtMoneyBR(amount)}`);
+    const day = pendingDay(line.date);
+    const g = groups.get(day.key) || { label: day.label, lines: [] };
+    g.lines.push(line);
+    groups.set(day.key, g);
   }
+  const ordered = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const multiDay = ordered.length > 1;
+
+  let total = 0;
+  ordered.forEach(([, g], idx) => {
+    const dayTotal = g.lines.reduce((a, l) => a + Math.max(0, Math.floor(Number(l.amountCents) || 0)), 0);
+    total += dayTotal;
+    if (idx > 0) out.push("");
+    out.push(
+      multiDay
+        ? `📅 ${g.label} — ${fmtMoneyBR(dayTotal)}`
+        : `📅 ${g.label}`
+    );
+    for (const line of g.lines) {
+      const amount = Math.max(0, Math.floor(Number(line.amountCents) || 0));
+      const loc = String(line.locator || "").trim().toUpperCase() || String(line.numero || "").trim();
+      const desc = briefPendingDesc(line, withCliente);
+      out.push(desc ? `${loc} — ${desc} — ${fmtMoneyBR(amount)}` : `${loc} — ${fmtMoneyBR(amount)}`);
+    }
+  });
 
   out.push("");
   out.push(`Total: ${fmtMoneyBR(total)}`);
