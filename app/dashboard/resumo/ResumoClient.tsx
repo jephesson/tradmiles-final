@@ -194,7 +194,83 @@ function snapshotStats(rows: SnapshotHistoryRow[], key: SnapshotSeriesKey): Snap
   };
 }
 
-function SnapshotEvolutionChart({
+/* ---------- análise da série: fora da curva + regressão linear ---------- */
+
+function medianOf(values: number[]) {
+  if (!values.length) return 0;
+  const a = [...values].sort((x, y) => x - y);
+  const mid = Math.floor(a.length / 2);
+  return a.length % 2 ? a[mid]! : (a[mid - 1]! + a[mid]!) / 2;
+}
+
+/** Piso para "fora da curva": variações abaixo de R$ 5.000 nunca são tratadas como erro de medição. */
+const OUTLIER_FLOOR_CENTS = 500_000;
+
+/**
+ * Marca os pontos fora da curva comparando cada um com a mediana dos vizinhos (±3 dias).
+ * Assim uma tendência de alta não é confundida com outlier; só saltos isolados (ex. snapshot com erro) caem fora.
+ */
+function detectOutliers(values: (number | null)[]) {
+  const n = values.length;
+  const residuals: number[] = [];
+  const localMed: (number | null)[] = values.map((v, i) => {
+    if (v == null) return null;
+    const neigh: number[] = [];
+    for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) {
+      const w = values[j];
+      if (j !== i && w != null) neigh.push(w);
+    }
+    if (neigh.length < 2) return null;
+    const med = medianOf(neigh);
+    residuals.push(Math.abs(v - med));
+    return med;
+  });
+  const mad = medianOf(residuals) * 1.4826;
+  const threshold = Math.max(OUTLIER_FLOOR_CENTS, mad * 6);
+  return {
+    threshold,
+    isOutlier: (value: number | null | undefined, i: number) => {
+      const med = localMed[i];
+      if (value == null || med == null) return false;
+      return Math.abs(value - med) > threshold;
+    },
+  };
+}
+
+type Regression = { slopePerDay: number; intercept: number; r2: number; n: number };
+
+/** Mínimos quadrados: valor = intercept + slopePerDay × dia. */
+function linearRegression(points: { x: number; y: number }[]): Regression | null {
+  const n = points.length;
+  if (n < 3) return null;
+  const mx = points.reduce((a, p) => a + p.x, 0) / n;
+  const my = points.reduce((a, p) => a + p.y, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (const p of points) {
+    sxy += (p.x - mx) * (p.y - my);
+    sxx += (p.x - mx) ** 2;
+    syy += (p.y - my) ** 2;
+  }
+  if (sxx === 0) return null;
+  const slopePerDay = sxy / sxx;
+  const intercept = my - slopePerDay * mx;
+  const r2 = syy === 0 ? 1 : (sxy * sxy) / (sxx * syy);
+  return { slopePerDay, intercept, r2, n };
+}
+
+function dayNumber(dayKey: string) {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  return Math.round(Date.UTC(y || 1970, (m || 1) - 1, d || 1) / 86_400_000);
+}
+
+function fmtSignedMoneyBR(cents: number) {
+  const s = fmtMoneyBR(Math.abs(Math.round(cents)));
+  return cents >= 0 ? `+${s}` : `−${s}`;
+}
+
+export function SnapshotEvolutionChart({
   rows,
   range,
 }: {
@@ -202,6 +278,8 @@ function SnapshotEvolutionChart({
   range: SnapshotChartRange;
 }) {
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [showTrend, setShowTrend] = useState(true);
+  const [hideOutliers, setHideOutliers] = useState(true);
 
   const rawData = useMemo(() => {
     const cutoff = snapshotCutoffISO(range);
@@ -234,6 +312,25 @@ function SnapshotEvolutionChart({
       };
     });
   }, [rawData]);
+
+  const analysis = useMemo(() => {
+    const build = (key: "resumo" | "caixaImediato") => {
+      const latest = data.map((d) => d[key].latest);
+      const det = detectOutliers(latest);
+      const flags = data.map((d, i) => ({
+        latest: det.isOutlier(d[key].latest, i),
+        min: det.isOutlier(d[key].min, i),
+        max: det.isOutlier(d[key].max, i),
+      }));
+      const fitPoints = data
+        .map((d, i) => ({ x: dayNumber(d.dayKey), y: d[key].latest, out: flags[i]!.latest }))
+        .filter((p): p is { x: number; y: number; out: boolean } => p.y != null && (!hideOutliers || !p.out));
+      const reg = linearRegression(fitPoints);
+      const outlierCount = flags.filter((f) => f.latest || f.min || f.max).length;
+      return { flags, reg, outlierCount, threshold: det.threshold };
+    };
+    return { resumo: build("resumo"), caixaImediato: build("caixaImediato") };
+  }, [data, hideOutliers]);
 
   const hasValues = data.some(
     (day) => day.resumo.latest != null || day.caixaImediato.latest != null
@@ -279,9 +376,22 @@ function SnapshotEvolutionChart({
   ];
 
   function seriesValues(key: "resumo" | "caixaImediato") {
-    return data
-      .flatMap((day) => [day[key].latest, day[key].min, day[key].max])
+    const flags = analysis[key].flags;
+    const values = data
+      .flatMap((day, i) => {
+        const f = flags[i]!;
+        if (!hideOutliers) return [day[key].latest, day[key].min, day[key].max];
+        return [f.latest ? null : day[key].latest, f.min ? null : day[key].min, f.max ? null : day[key].max];
+      })
       .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    // A linha de tendência também precisa caber na faixa.
+    const reg = showTrend ? analysis[key].reg : null;
+    if (reg && data.length) {
+      for (const d of [data[0]!, data[data.length - 1]!]) {
+        values.push(reg.intercept + reg.slopePerDay * dayNumber(d.dayKey));
+      }
+    }
+    return values;
   }
 
   function scaleFor(key: "resumo" | "caixaImediato") {
@@ -291,7 +401,7 @@ function SnapshotEvolutionChart({
     const rawMin = Math.min(...values);
     const rawMax = Math.max(...values);
     const rawSpan = Math.max(1, rawMax - rawMin);
-    const pad = Math.max(1000, Math.round(rawSpan * 0.18), Math.round(Math.abs(rawMax) * 0.004));
+    const pad = Math.max(1000, Math.round(rawSpan * 0.12), Math.round(Math.abs(rawMax) * 0.004));
     const min = rawMin - pad;
     const max = rawMax + pad;
     return { min, max, span: Math.max(1, max - min) };
@@ -302,15 +412,21 @@ function SnapshotEvolutionChart({
     caixaImediato: scaleFor("caixaImediato"),
   };
 
-  const xFor = (idx: number) =>
-    padLeft +
-    xPad +
-    (data.length <= 1 ? plotInnerW / 2 : (idx / (data.length - 1)) * plotInnerW);
+  // Eixo X pela data real: dias sem medição ficam como espaço, e a reta de tendência fica reta.
+  const firstDay = dayNumber(data[0]!.dayKey);
+  const lastDay = dayNumber(data[data.length - 1]!.dayKey);
+  const daySpan = Math.max(1, lastDay - firstDay);
+  const xForDay = (day: number) =>
+    padLeft + xPad + (data.length <= 1 ? plotInnerW / 2 : ((day - firstDay) / daySpan) * plotInnerW);
+  const xFor = (idx: number) => xForDay(dayNumber(data[idx]!.dayKey));
   const yFor = (
     value: number,
     lane: (typeof lanes)[number],
     scale: { min: number; max: number; span: number }
-  ) => lane.y + ((scale.max - value) / scale.span) * laneH;
+  ) => {
+    const v = Math.min(scale.max, Math.max(scale.min, value));
+    return lane.y + ((scale.max - v) / scale.span) * laneH;
+  };
 
   const buildPath = (
     key: "resumo" | "caixaImediato",
@@ -321,6 +437,7 @@ function SnapshotEvolutionChart({
     data.forEach((day, idx) => {
       const value = day[key].latest;
       if (value == null) return;
+      if (hideOutliers && analysis[key].flags[idx]!.latest) return;
       const cmd = path ? "L" : "M";
       path += `${cmd}${xFor(idx).toFixed(1)},${yFor(value, lane, scale).toFixed(1)} `;
     });
@@ -370,6 +487,65 @@ function SnapshotEvolutionChart({
           </span>
         </div>
       </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+        <button
+          type="button"
+          onClick={() => setShowTrend((v) => !v)}
+          className={cn(
+            "rounded-full border px-3 py-1 font-medium transition",
+            showTrend ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
+          )}
+        >
+          Linha de tendência
+        </button>
+        <button
+          type="button"
+          onClick={() => setHideOutliers((v) => !v)}
+          className={cn(
+            "rounded-full border px-3 py-1 font-medium transition",
+            hideOutliers ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
+          )}
+          title={`Pontos que fogem mais de ${fmtMoneyBR(analysis.resumo.threshold)} dos dias vizinhos`}
+        >
+          Ignorar fora da curva
+          {analysis.resumo.outlierCount + analysis.caixaImediato.outlierCount
+            ? ` (${analysis.resumo.outlierCount + analysis.caixaImediato.outlierCount})`
+            : ""}
+        </button>
+      </div>
+
+      {showTrend ? (
+        <div className="mb-4 grid gap-2 sm:grid-cols-2">
+          {lanes.map((lane) => {
+            const reg = analysis[lane.key].reg;
+            const tone =
+              lane.key === "resumo" ? "border-sky-200 bg-sky-50/60 text-sky-900" : "border-emerald-200 bg-emerald-50/60 text-emerald-900";
+            if (!reg) {
+              return (
+                <div key={lane.key} className={cn("rounded-xl border px-3 py-2 text-xs", tone)}>
+                  {lane.label}: poucos pontos para calcular a tendência.
+                </div>
+              );
+            }
+            const perMonth = reg.slopePerDay * 30;
+            const in30 = reg.intercept + reg.slopePerDay * (lastDay + 30);
+            const fit = reg.r2 >= 0.7 ? "forte" : reg.r2 >= 0.4 ? "moderada" : "fraca";
+            return (
+              <div key={lane.key} className={cn("rounded-xl border px-3 py-2 text-xs", tone)}>
+                <div className="font-semibold">{lane.label} · tendência</div>
+                <div className="mt-0.5">
+                  <b className={perMonth >= 0 ? "text-emerald-700" : "text-rose-700"}>{fmtSignedMoneyBR(perMonth)}/mês</b>{" "}
+                  ({fmtSignedMoneyBR(reg.slopePerDay)}/dia) · aderência {fit} (R² {reg.r2.toFixed(2).replace(".", ",")})
+                </div>
+                <div className="mt-0.5 text-slate-600">
+                  No ritmo atual, em 30 dias: ~{fmtMoneyBR(Math.round(in30))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="overflow-x-auto">
         <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[760px]">
@@ -439,6 +615,29 @@ function SnapshotEvolutionChart({
             );
           })}
 
+          {showTrend
+            ? lanes.map((lane) => {
+                const reg = analysis[lane.key].reg;
+                if (!reg) return null;
+                const scale = scales[lane.key];
+                const y1 = reg.intercept + reg.slopePerDay * firstDay;
+                const y2 = reg.intercept + reg.slopePerDay * lastDay;
+                return (
+                  <line
+                    key={`${lane.key}-trend`}
+                    x1={xForDay(firstDay)}
+                    y1={yFor(y1, lane, scale)}
+                    x2={xForDay(lastDay)}
+                    y2={yFor(y2, lane, scale)}
+                    stroke={lane.dark}
+                    strokeWidth="2.5"
+                    strokeDasharray="8 6"
+                    strokeOpacity="0.85"
+                  />
+                );
+              })
+            : null}
+
           {lanes.map((lane) => {
             const path = lane.key === "resumo" ? resumoPath : caixaPath;
             return path ? (
@@ -447,7 +646,8 @@ function SnapshotEvolutionChart({
                 d={path}
                 fill="none"
                 stroke={lane.color}
-                strokeWidth="3.5"
+                strokeWidth="2.5"
+                strokeOpacity="0.9"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -478,9 +678,36 @@ function SnapshotEvolutionChart({
                   const scale = scales[lane.key];
                   if (stats.min == null || stats.max == null || stats.latest == null) return null;
 
-                  const yMin = yFor(stats.min, lane, scale);
-                  const yMax = yFor(stats.max, lane, scale);
+                  const f = analysis[lane.key].flags[idx]!;
+                  const hide = hideOutliers;
+                  // Fora da curva: a barra do dia não estica até o valor errado.
+                  const safeLatest = hide && f.latest ? null : stats.latest;
+                  const barMin = hide && f.min ? safeLatest : stats.min;
+                  const barMax = hide && f.max ? safeLatest : stats.max;
+                  const yMin = yFor(barMin ?? stats.latest, lane, scale);
+                  const yMax = yFor(barMax ?? stats.latest, lane, scale);
                   const yLatest = yFor(stats.latest, lane, scale);
+
+                  if (safeLatest == null) {
+                    // Ponto fora da curva: marcador vazado na borda da faixa, com o valor no tooltip.
+                    const top = stats.latest > scale.max;
+                    const yEdge = top ? lane.y + 4 : lane.y + laneH - 4;
+                    return (
+                      <g key={`${day.dayKey}-${lane.key}`}>
+                        <title>{`Fora da curva: ${fmtMoneyBR(stats.latest)} (ignorado na escala e na tendência)`}</title>
+                        <path
+                          d={
+                            top
+                              ? `M${x - 6},${yEdge + 6} L${x + 6},${yEdge + 6} L${x},${yEdge - 4} Z`
+                              : `M${x - 6},${yEdge - 6} L${x + 6},${yEdge - 6} L${x},${yEdge + 4} Z`
+                          }
+                          fill="#ffffff"
+                          stroke="#f43f5e"
+                          strokeWidth="2"
+                        />
+                      </g>
+                    );
+                  }
 
                   return (
                     <g key={`${day.dayKey}-${lane.key}`}>
