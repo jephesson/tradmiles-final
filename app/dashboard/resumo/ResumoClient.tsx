@@ -270,6 +270,96 @@ function fmtSignedMoneyBR(cents: number) {
   return cents >= 0 ? `+${s}` : `−${s}`;
 }
 
+function fmtCompactBR(cents: number) {
+  const v = (cents || 0) / 100;
+  const abs = Math.abs(v);
+  if (abs >= 1000) {
+    return `R$ ${(v / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+  }
+  return fmtMoneyBR(cents);
+}
+
+function fmtPct(n: number, digits = 1) {
+  const s = Math.abs(n).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${n >= 0 ? "+" : "−"}${s}%`;
+}
+
+/** Curva suave (Catmull-Rom → Bézier) passando pelos pontos. */
+function smoothPath(pts: { x: number; y: number }[]) {
+  if (!pts.length) return "";
+  if (pts.length === 1) return `M${pts[0]!.x},${pts[0]!.y}`;
+  let d = `M${pts[0]!.x.toFixed(1)},${pts[0]!.y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i]!;
+    const p1 = pts[i]!;
+    const p2 = pts[i + 1]!;
+    const p3 = pts[i + 2] || p2;
+    const t = 0.18;
+    const c1x = p1.x + (p2.x - p0.x) * t;
+    const c1y = p1.y + (p2.y - p0.y) * t;
+    const c2x = p2.x - (p3.x - p1.x) * t;
+    const c2y = p2.y - (p3.y - p1.y) * t;
+    d += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+/** Valores "redondos" para as linhas de grade. */
+function niceTicks(min: number, max: number, count = 4) {
+  const span = Math.max(1, max - min);
+  const raw = span / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => span / s <= count + 1) || raw;
+  const start = Math.ceil(min / step) * step;
+  const out: number[] = [];
+  for (let v = start; v <= max; v += step) out.push(v);
+  return out;
+}
+
+type LaneKey = "resumo" | "caixaImediato";
+
+type TrendInfo = {
+  reg: Regression;
+  perMonthCents: number;
+  pctPerMonth: number;
+  periodPct: number;
+  in30Cents: number;
+  reliable: "forte" | "moderada" | "fraca";
+};
+
+function trendInfo(reg: Regression | null, firstDay: number, lastDay: number): TrendInfo | null {
+  if (!reg) return null;
+  const start = reg.intercept + reg.slopePerDay * firstDay;
+  const end = reg.intercept + reg.slopePerDay * lastDay;
+  const perMonthCents = reg.slopePerDay * 30;
+  return {
+    reg,
+    perMonthCents,
+    // % ao mês sobre o nível atual da tendência (sobre o começo do período exagera quando a base era baixa).
+    pctPerMonth: (perMonthCents / (Math.abs(end) || 1)) * 100,
+    periodPct: ((end - start) / (Math.abs(start) || 1)) * 100,
+    in30Cents: reg.intercept + reg.slopePerDay * (lastDay + 30),
+    reliable: reg.r2 >= 0.6 ? "forte" : reg.r2 >= 0.3 ? "moderada" : "fraca",
+  };
+}
+
+const LANE_META: Record<LaneKey, { label: string; color: string; dark: string; soft: string; hint: string }> = {
+  resumo: {
+    label: "Patrimônio total",
+    color: "#0ea5e9",
+    dark: "#0369a1",
+    soft: "#e0f2fe",
+    hint: "Pontos, cartões, a receber e dívidas a receber, menos dívidas e valores a pagar.",
+  },
+  caixaImediato: {
+    label: "Caixa com liquidez",
+    color: "#10b981",
+    dark: "#047857",
+    soft: "#d1fae5",
+    hint: "Só o que vira dinheiro rápido, menos o que sai.",
+  },
+};
+
 export function SnapshotEvolutionChart({
   rows,
   range,
@@ -278,6 +368,7 @@ export function SnapshotEvolutionChart({
   range: SnapshotChartRange;
 }) {
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [showTrend, setShowTrend] = useState(true);
   const [hideOutliers, setHideOutliers] = useState(true);
 
@@ -290,18 +381,15 @@ export function SnapshotEvolutionChart({
 
   const data = useMemo<SnapshotDayPoint[]>(() => {
     const byDay = new Map<string, SnapshotHistoryRow[]>();
-
     for (const row of rawData) {
       const dayKey = snapshotDayKey(row.capturedAt);
       const bucket = byDay.get(dayKey) || [];
       bucket.push(row);
       byDay.set(dayKey, bucket);
     }
-
     return Array.from(byDay.entries()).map(([dayKey, dayRows]) => {
       const sortedRows = [...dayRows].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
       const latest = sortedRows[sortedRows.length - 1];
-
       return {
         dayKey,
         label: dayLabelBR(dayKey),
@@ -314,27 +402,21 @@ export function SnapshotEvolutionChart({
   }, [rawData]);
 
   const analysis = useMemo(() => {
-    const build = (key: "resumo" | "caixaImediato") => {
-      const latest = data.map((d) => d[key].latest);
-      const det = detectOutliers(latest);
-      const flags = data.map((d, i) => ({
-        latest: det.isOutlier(d[key].latest, i),
-        min: det.isOutlier(d[key].min, i),
-        max: det.isOutlier(d[key].max, i),
-      }));
+    const first = data.length ? dayNumber(data[0]!.dayKey) : 0;
+    const last = data.length ? dayNumber(data[data.length - 1]!.dayKey) : 0;
+    const build = (key: LaneKey) => {
+      const det = detectOutliers(data.map((d) => d[key].latest));
+      const flags = data.map((d, i) => det.isOutlier(d[key].latest, i));
       const fitPoints = data
-        .map((d, i) => ({ x: dayNumber(d.dayKey), y: d[key].latest, out: flags[i]!.latest }))
+        .map((d, i) => ({ x: dayNumber(d.dayKey), y: d[key].latest, out: flags[i]! }))
         .filter((p): p is { x: number; y: number; out: boolean } => p.y != null && (!hideOutliers || !p.out));
-      const reg = linearRegression(fitPoints);
-      const outlierCount = flags.filter((f) => f.latest || f.min || f.max).length;
-      return { flags, reg, outlierCount, threshold: det.threshold };
+      const trend = trendInfo(linearRegression(fitPoints), first, last);
+      return { flags, trend, outlierCount: flags.filter(Boolean).length, threshold: det.threshold };
     };
     return { resumo: build("resumo"), caixaImediato: build("caixaImediato") };
   }, [data, hideOutliers]);
 
-  const hasValues = data.some(
-    (day) => day.resumo.latest != null || day.caixaImediato.latest != null
-  );
+  const hasValues = data.some((day) => day.resumo.latest != null || day.caixaImediato.latest != null);
 
   if (!data.length || !hasValues) {
     return (
@@ -344,426 +426,49 @@ export function SnapshotEvolutionChart({
     );
   }
 
-  const width = 940;
-  const height = 356;
-  const padLeft = 86;
-  const padRight = 34;
-  const padTop = 30;
-  const padBottom = 42;
-  const laneGap = 30;
-  const laneH = (height - padTop - padBottom - laneGap) / 2;
-  const plotW = width - padLeft - padRight;
-  const xPad = 22;
-  const plotInnerW = plotW - xPad * 2;
-
-  const lanes = [
-    {
-      key: "resumo" as const,
-      label: "Patrimônio total",
-      color: "#0ea5e9",
-      dark: "#0369a1",
-      fill: "#f0f9ff",
-      y: padTop,
-    },
-    {
-      key: "caixaImediato" as const,
-      label: "Caixa com liquidez",
-      color: "#10b981",
-      dark: "#047857",
-      fill: "#ecfdf5",
-      y: padTop + laneH + laneGap,
-    },
-  ];
-
-  function seriesValues(key: "resumo" | "caixaImediato") {
-    const flags = analysis[key].flags;
-    const values = data
-      .flatMap((day, i) => {
-        const f = flags[i]!;
-        if (!hideOutliers) return [day[key].latest, day[key].min, day[key].max];
-        return [f.latest ? null : day[key].latest, f.min ? null : day[key].min, f.max ? null : day[key].max];
-      })
-      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-    // A linha de tendência também precisa caber na faixa.
-    const reg = showTrend ? analysis[key].reg : null;
-    if (reg && data.length) {
-      for (const d of [data[0]!, data[data.length - 1]!]) {
-        values.push(reg.intercept + reg.slopePerDay * dayNumber(d.dayKey));
-      }
-    }
-    return values;
-  }
-
-  function scaleFor(key: "resumo" | "caixaImediato") {
-    const values = seriesValues(key);
-    if (!values.length) return { min: 0, max: 1, span: 1 };
-
-    const rawMin = Math.min(...values);
-    const rawMax = Math.max(...values);
-    const rawSpan = Math.max(1, rawMax - rawMin);
-    const pad = Math.max(1000, Math.round(rawSpan * 0.12), Math.round(Math.abs(rawMax) * 0.004));
-    const min = rawMin - pad;
-    const max = rawMax + pad;
-    return { min, max, span: Math.max(1, max - min) };
-  }
-
-  const scales = {
-    resumo: scaleFor("resumo"),
-    caixaImediato: scaleFor("caixaImediato"),
-  };
-
-  // Eixo X pela data real: dias sem medição ficam como espaço, e a reta de tendência fica reta.
-  const firstDay = dayNumber(data[0]!.dayKey);
-  const lastDay = dayNumber(data[data.length - 1]!.dayKey);
-  const daySpan = Math.max(1, lastDay - firstDay);
-  const xForDay = (day: number) =>
-    padLeft + xPad + (data.length <= 1 ? plotInnerW / 2 : ((day - firstDay) / daySpan) * plotInnerW);
-  const xFor = (idx: number) => xForDay(dayNumber(data[idx]!.dayKey));
-  const yFor = (
-    value: number,
-    lane: (typeof lanes)[number],
-    scale: { min: number; max: number; span: number }
-  ) => {
-    const v = Math.min(scale.max, Math.max(scale.min, value));
-    return lane.y + ((scale.max - v) / scale.span) * laneH;
-  };
-
-  const buildPath = (
-    key: "resumo" | "caixaImediato",
-    lane: (typeof lanes)[number],
-    scale: { min: number; max: number; span: number }
-  ) => {
-    let path = "";
-    data.forEach((day, idx) => {
-      const value = day[key].latest;
-      if (value == null) return;
-      if (hideOutliers && analysis[key].flags[idx]!.latest) return;
-      const cmd = path ? "L" : "M";
-      path += `${cmd}${xFor(idx).toFixed(1)},${yFor(value, lane, scale).toFixed(1)} `;
-    });
-    return path.trim();
-  };
-
-  const resumoPath = buildPath("resumo", lanes[0], scales.resumo);
-  const caixaPath = buildPath("caixaImediato", lanes[1], scales.caixaImediato);
-  const latest = data[data.length - 1];
+  const latest = data[data.length - 1]!;
   const selectedDay = selectedDayKey ? data.find((day) => day.dayKey === selectedDayKey) || null : null;
-  const xLabelStep = Math.max(1, Math.ceil(data.length / 6));
-
-  const dayTitle = (day: SnapshotDayPoint) => {
-    const resumoRange =
-      day.resumo.min == null || day.resumo.max == null
-        ? "Patrimônio total: sem valor"
-        : `Patrimônio total: ultimo ${fmtMoneyBR(day.resumo.latest || 0)} | min ${fmtMoneyBR(day.resumo.min)} | max ${fmtMoneyBR(
-            day.resumo.max
-          )}`;
-    const caixaRange =
-      day.caixaImediato.min == null || day.caixaImediato.max == null
-        ? "Caixa com liquidez: sem valor"
-        : `Caixa com liquidez: ultimo ${fmtMoneyBR(day.caixaImediato.latest || 0)} | min ${fmtMoneyBR(
-            day.caixaImediato.min
-          )} | max ${fmtMoneyBR(day.caixaImediato.max)}`;
-
-    return `${day.label}\n${day.rows.length} medicao(oes)\n${resumoRange}\n${caixaRange}`;
-  };
+  const outliers = analysis.resumo.outlierCount + analysis.caixaImediato.outlierCount;
 
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm shadow-slate-200/50">
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <div className="text-sm font-semibold tracking-tight text-slate-900">Evolução dos snapshots manuais</div>
+          <div className="text-base font-semibold tracking-tight text-slate-900">Evolução do patrimônio</div>
           <div className="text-xs text-slate-500">
-            {data.length} dia(s), {rawData.length} medição(ões) em {range} dias • último: {dateTimeBR(latest.capturedAt)}
+            {data.length} dia(s) com medição nos últimos {range} dias · último: {dateTimeBR(latest.capturedAt)}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-2 rounded-full border border-sky-100 bg-sky-50 px-3 py-1 text-sky-700">
-            <span className="h-2 w-2 rounded-full bg-sky-500" /> Patrimônio total
-            <b>{latest.resumo.latest == null ? "—" : fmtMoneyBR(latest.resumo.latest)}</b>
-          </span>
-          <span className="inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-emerald-700">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" /> Caixa com liquidez
-            <b>{latest.caixaImediato.latest == null ? "—" : fmtMoneyBR(latest.caixaImediato.latest)}</b>
-          </span>
+          <ToggleChip on={showTrend} onClick={() => setShowTrend((v) => !v)}>
+            Tendência
+          </ToggleChip>
+          <ToggleChip
+            on={hideOutliers}
+            onClick={() => setHideOutliers((v) => !v)}
+            title={`Ignora dias que fogem mais de ${fmtMoneyBR(analysis.resumo.threshold)} dos dias vizinhos`}
+          >
+            Ignorar fora da curva{outliers ? ` (${outliers})` : ""}
+          </ToggleChip>
         </div>
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-        <button
-          type="button"
-          onClick={() => setShowTrend((v) => !v)}
-          className={cn(
-            "rounded-full border px-3 py-1 font-medium transition",
-            showTrend ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
-          )}
-        >
-          Linha de tendência
-        </button>
-        <button
-          type="button"
-          onClick={() => setHideOutliers((v) => !v)}
-          className={cn(
-            "rounded-full border px-3 py-1 font-medium transition",
-            hideOutliers ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600"
-          )}
-          title={`Pontos que fogem mais de ${fmtMoneyBR(analysis.resumo.threshold)} dos dias vizinhos`}
-        >
-          Ignorar fora da curva
-          {analysis.resumo.outlierCount + analysis.caixaImediato.outlierCount
-            ? ` (${analysis.resumo.outlierCount + analysis.caixaImediato.outlierCount})`
-            : ""}
-        </button>
-      </div>
-
-      {showTrend ? (
-        <div className="mb-4 grid gap-2 sm:grid-cols-2">
-          {lanes.map((lane) => {
-            const reg = analysis[lane.key].reg;
-            const tone =
-              lane.key === "resumo" ? "border-sky-200 bg-sky-50/60 text-sky-900" : "border-emerald-200 bg-emerald-50/60 text-emerald-900";
-            if (!reg) {
-              return (
-                <div key={lane.key} className={cn("rounded-xl border px-3 py-2 text-xs", tone)}>
-                  {lane.label}: poucos pontos para calcular a tendência.
-                </div>
-              );
-            }
-            const perMonth = reg.slopePerDay * 30;
-            const in30 = reg.intercept + reg.slopePerDay * (lastDay + 30);
-            const fit = reg.r2 >= 0.7 ? "forte" : reg.r2 >= 0.4 ? "moderada" : "fraca";
-            return (
-              <div key={lane.key} className={cn("rounded-xl border px-3 py-2 text-xs", tone)}>
-                <div className="font-semibold">{lane.label} · tendência</div>
-                <div className="mt-0.5">
-                  <b className={perMonth >= 0 ? "text-emerald-700" : "text-rose-700"}>{fmtSignedMoneyBR(perMonth)}/mês</b>{" "}
-                  ({fmtSignedMoneyBR(reg.slopePerDay)}/dia) · aderência {fit} (R² {reg.r2.toFixed(2).replace(".", ",")})
-                </div>
-                <div className="mt-0.5 text-slate-600">
-                  No ritmo atual, em 30 dias: ~{fmtMoneyBR(Math.round(in30))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <div className="overflow-x-auto">
-        <svg viewBox={`0 0 ${width} ${height}`} className="min-w-[760px]">
-          <defs>
-            <filter id="snapshot-dot-shadow" x="-40%" y="-40%" width="180%" height="180%">
-              <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#0f172a" floodOpacity="0.16" />
-            </filter>
-          </defs>
-
-          {lanes.map((lane) => {
-            const scale = scales[lane.key];
-            const ticks = [scale.max, (scale.max + scale.min) / 2, scale.min];
-            return (
-              <g key={lane.key}>
-                <rect
-                  x={padLeft}
-                  y={lane.y - 12}
-                  width={plotW}
-                  height={laneH + 24}
-                  rx="14"
-                  fill={lane.fill}
-                  stroke="#e2e8f0"
-                />
-                <text x={padLeft + 14} y={lane.y + 8} className="fill-slate-700 text-[12px] font-semibold">
-                  {lane.label}
-                </text>
-                {ticks.map((tick) => {
-                  const y = yFor(tick, lane, scale);
-                  return (
-                    <g key={`${lane.key}-${tick}`}>
-                      <line
-                        x1={padLeft + 16}
-                        y1={y}
-                        x2={padLeft + plotW - 16}
-                        y2={y}
-                        stroke="#cbd5e1"
-                        strokeOpacity="0.65"
-                        strokeDasharray="4 6"
-                      />
-                      <text x={padLeft - 10} y={y + 4} textAnchor="end" className="fill-slate-500 text-[11px]">
-                        {fmtMoneyBR(Math.round(tick))}
-                      </text>
-                    </g>
-                  );
-                })}
-              </g>
-            );
-          })}
-
-          {data.map((day, idx) => {
-            const x = xFor(idx);
-            const selected = selectedDayKey === day.dayKey;
-            return (
-              <g key={`${day.dayKey}-guide`}>
-                {selected ? (
-                  <line
-                    x1={x}
-                    y1={padTop - 12}
-                    x2={x}
-                    y2={padTop + laneH * 2 + laneGap + 12}
-                    stroke="#0f172a"
-                    strokeOpacity="0.18"
-                    strokeDasharray="3 5"
-                  />
-                ) : null}
-              </g>
-            );
-          })}
-
-          {showTrend
-            ? lanes.map((lane) => {
-                const reg = analysis[lane.key].reg;
-                if (!reg) return null;
-                const scale = scales[lane.key];
-                const y1 = reg.intercept + reg.slopePerDay * firstDay;
-                const y2 = reg.intercept + reg.slopePerDay * lastDay;
-                return (
-                  <line
-                    key={`${lane.key}-trend`}
-                    x1={xForDay(firstDay)}
-                    y1={yFor(y1, lane, scale)}
-                    x2={xForDay(lastDay)}
-                    y2={yFor(y2, lane, scale)}
-                    stroke={lane.dark}
-                    strokeWidth="2.5"
-                    strokeDasharray="8 6"
-                    strokeOpacity="0.85"
-                  />
-                );
-              })
-            : null}
-
-          {lanes.map((lane) => {
-            const path = lane.key === "resumo" ? resumoPath : caixaPath;
-            return path ? (
-              <path
-                key={`${lane.key}-path`}
-                d={path}
-                fill="none"
-                stroke={lane.color}
-                strokeWidth="2.5"
-                strokeOpacity="0.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            ) : null;
-          })}
-
-          {data.map((day, idx) => {
-            const x = xFor(idx);
-            const selected = selectedDayKey === day.dayKey;
-            return (
-              <g
-                key={day.dayKey}
-                role="button"
-                tabIndex={0}
-                className="cursor-pointer outline-none"
-                onClick={() => setSelectedDayKey(day.dayKey)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelectedDayKey(day.dayKey);
-                  }
-                }}
-              >
-                <title>{dayTitle(day)}</title>
-                <rect x={x - 18} y={padTop - 16} width="36" height={laneH * 2 + laneGap + 32} fill="transparent" />
-                {lanes.map((lane) => {
-                  const stats = day[lane.key];
-                  const scale = scales[lane.key];
-                  if (stats.min == null || stats.max == null || stats.latest == null) return null;
-
-                  const f = analysis[lane.key].flags[idx]!;
-                  const hide = hideOutliers;
-                  // Fora da curva: a barra do dia não estica até o valor errado.
-                  const safeLatest = hide && f.latest ? null : stats.latest;
-                  const barMin = hide && f.min ? safeLatest : stats.min;
-                  const barMax = hide && f.max ? safeLatest : stats.max;
-                  const yMin = yFor(barMin ?? stats.latest, lane, scale);
-                  const yMax = yFor(barMax ?? stats.latest, lane, scale);
-                  const yLatest = yFor(stats.latest, lane, scale);
-
-                  if (safeLatest == null) {
-                    // Ponto fora da curva: marcador vazado na borda da faixa, com o valor no tooltip.
-                    const top = stats.latest > scale.max;
-                    const yEdge = top ? lane.y + 4 : lane.y + laneH - 4;
-                    return (
-                      <g key={`${day.dayKey}-${lane.key}`}>
-                        <title>{`Fora da curva: ${fmtMoneyBR(stats.latest)} (ignorado na escala e na tendência)`}</title>
-                        <path
-                          d={
-                            top
-                              ? `M${x - 6},${yEdge + 6} L${x + 6},${yEdge + 6} L${x},${yEdge - 4} Z`
-                              : `M${x - 6},${yEdge - 6} L${x + 6},${yEdge - 6} L${x},${yEdge + 4} Z`
-                          }
-                          fill="#ffffff"
-                          stroke="#f43f5e"
-                          strokeWidth="2"
-                        />
-                      </g>
-                    );
-                  }
-
-                  return (
-                    <g key={`${day.dayKey}-${lane.key}`}>
-                      <line
-                        x1={x}
-                        y1={yMax}
-                        x2={x}
-                        y2={yMin}
-                        stroke={lane.color}
-                        strokeWidth={selected ? "10" : "7"}
-                        strokeOpacity={selected ? "0.28" : "0.18"}
-                        strokeLinecap="round"
-                      />
-                      <circle
-                        cx={x}
-                        cy={yLatest}
-                        r={selected ? "6.2" : "4.8"}
-                        fill={lane.color}
-                        stroke="#ffffff"
-                        strokeWidth="2.5"
-                        filter="url(#snapshot-dot-shadow)"
-                      />
-                      {selected ? (
-                        <circle
-                          cx={x}
-                          cy={yLatest}
-                          r="9"
-                          fill="none"
-                          stroke={lane.dark}
-                          strokeOpacity="0.28"
-                          strokeWidth="2"
-                        />
-                      ) : null}
-                    </g>
-                  );
-                })}
-              </g>
-            );
-          })}
-
-          {data.map((day, idx) => {
-            if (idx !== 0 && idx !== data.length - 1 && idx % xLabelStep !== 0) return null;
-            const x = xFor(idx);
-            return (
-              <text
-                key={`${day.dayKey}-label`}
-                x={x}
-                y={height - 16}
-                textAnchor={idx === 0 ? "start" : idx === data.length - 1 ? "end" : "middle"}
-                className="fill-slate-500 text-[11px]"
-              >
-                {idx === 0 || idx === data.length - 1 ? day.label : day.label.slice(0, 5)}
-              </text>
-            );
-          })}
-        </svg>
+      <div className="space-y-4">
+        {(["resumo", "caixaImediato"] as const).map((key) => (
+          <SnapshotLane
+            key={key}
+            laneKey={key}
+            data={data}
+            flags={analysis[key].flags}
+            trend={analysis[key].trend}
+            showTrend={showTrend}
+            hideOutliers={hideOutliers}
+            hoverIdx={hoverIdx}
+            onHover={setHoverIdx}
+            selectedDayKey={selectedDayKey}
+            onSelect={setSelectedDayKey}
+          />
+        ))}
       </div>
 
       {selectedDay ? (
@@ -785,22 +490,22 @@ export function SnapshotEvolutionChart({
           </div>
 
           <div className="mb-3 grid gap-2 md:grid-cols-2">
-            <div className="border-l-4 border-sky-500 pl-3 text-xs">
-              <div className="font-medium text-sky-700">Patrimônio total</div>
-              <div className="text-slate-600">
-                último {selectedDay.resumo.latest == null ? "—" : fmtMoneyBR(selectedDay.resumo.latest)} • mín{" "}
-                {selectedDay.resumo.min == null ? "—" : fmtMoneyBR(selectedDay.resumo.min)} • máx{" "}
-                {selectedDay.resumo.max == null ? "—" : fmtMoneyBR(selectedDay.resumo.max)}
+            {(["resumo", "caixaImediato"] as const).map((key) => (
+              <div
+                key={key}
+                className="border-l-4 pl-3 text-xs"
+                style={{ borderColor: LANE_META[key].color }}
+              >
+                <div className="font-medium" style={{ color: LANE_META[key].dark }}>
+                  {LANE_META[key].label}
+                </div>
+                <div className="text-slate-600">
+                  último {selectedDay[key].latest == null ? "—" : fmtMoneyBR(selectedDay[key].latest!)} • mín{" "}
+                  {selectedDay[key].min == null ? "—" : fmtMoneyBR(selectedDay[key].min!)} • máx{" "}
+                  {selectedDay[key].max == null ? "—" : fmtMoneyBR(selectedDay[key].max!)}
+                </div>
               </div>
-            </div>
-            <div className="border-l-4 border-emerald-500 pl-3 text-xs">
-              <div className="font-medium text-emerald-700">Caixa com liquidez</div>
-              <div className="text-slate-600">
-                último {selectedDay.caixaImediato.latest == null ? "—" : fmtMoneyBR(selectedDay.caixaImediato.latest)} •
-                mín {selectedDay.caixaImediato.min == null ? "—" : fmtMoneyBR(selectedDay.caixaImediato.min)} • máx{" "}
-                {selectedDay.caixaImediato.max == null ? "—" : fmtMoneyBR(selectedDay.caixaImediato.max)}
-              </div>
-            </div>
+            ))}
           </div>
 
           <div className="max-h-56 overflow-auto rounded-lg border bg-white">
@@ -829,6 +534,293 @@ export function SnapshotEvolutionChart({
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function ToggleChip({
+  on,
+  onClick,
+  title,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition",
+        on ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+      )}
+    >
+      <span className={cn("h-1.5 w-1.5 rounded-full", on ? "bg-emerald-400" : "bg-slate-300")} />
+      {children}
+    </button>
+  );
+}
+
+function TrendBadge({ trend }: { trend: TrendInfo | null }) {
+  if (!trend) {
+    return <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-500">poucos dados</span>;
+  }
+  const flat = trend.reliable === "fraca" || Math.abs(trend.pctPerMonth) < 0.5;
+  const up = trend.pctPerMonth >= 0;
+  const cls = flat
+    ? "bg-slate-100 text-slate-700 ring-slate-200"
+    : up
+      ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+      : "bg-rose-50 text-rose-700 ring-rose-200";
+  const arrow = flat ? "→" : up ? "↑" : "↓";
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold ring-1", cls)}>
+      <span aria-hidden>{arrow}</span>
+      {fmtPct(trend.pctPerMonth)} ao mês
+    </span>
+  );
+}
+
+function SnapshotLane(props: {
+  laneKey: LaneKey;
+  data: SnapshotDayPoint[];
+  flags: boolean[];
+  trend: TrendInfo | null;
+  showTrend: boolean;
+  hideOutliers: boolean;
+  hoverIdx: number | null;
+  onHover: (idx: number | null) => void;
+  selectedDayKey: string | null;
+  onSelect: (dayKey: string) => void;
+}) {
+  const { laneKey, data, flags, trend, showTrend, hideOutliers, hoverIdx } = props;
+  const meta = LANE_META[laneKey];
+  const gradId = `snap-grad-${laneKey}`;
+
+  const W = 1000;
+  const H = 210;
+  const padL = 78;
+  const padR = 18;
+  const padT = 14;
+  const padB = 30;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const firstDay = dayNumber(data[0]!.dayKey);
+  const lastDay = dayNumber(data[data.length - 1]!.dayKey);
+  const daySpan = Math.max(1, lastDay - firstDay);
+  const xForDay = (d: number) => padL + (data.length <= 1 ? plotW / 2 : ((d - firstDay) / daySpan) * plotW);
+  const xFor = (i: number) => xForDay(dayNumber(data[i]!.dayKey));
+
+  const points = data
+    .map((d, i) => ({ i, v: d[laneKey].latest }))
+    .filter((p): p is { i: number; v: number } => p.v != null && !(hideOutliers && flags[p.i]));
+
+  const scaleVals = points.map((p) => p.v);
+  if (showTrend && trend) {
+    scaleVals.push(trend.reg.intercept + trend.reg.slopePerDay * firstDay);
+    scaleVals.push(trend.reg.intercept + trend.reg.slopePerDay * lastDay);
+  }
+  if (!hideOutliers) {
+    for (const d of data) if (d[laneKey].latest != null) scaleVals.push(d[laneKey].latest!);
+  }
+  const rawMin = scaleVals.length ? Math.min(...scaleVals) : 0;
+  const rawMax = scaleVals.length ? Math.max(...scaleVals) : 1;
+  const pad = Math.max(50_000, (rawMax - rawMin) * 0.12);
+  const yMin = rawMin - pad;
+  const yMax = rawMax + pad;
+  const ySpan = Math.max(1, yMax - yMin);
+  const yFor = (v: number) => padT + ((yMax - Math.min(yMax, Math.max(yMin, v))) / ySpan) * plotH;
+
+  const linePts = points.map((p) => ({ x: xFor(p.i), y: yFor(p.v) }));
+  const line = smoothPath(linePts);
+  const area = linePts.length
+    ? `${line} L${linePts[linePts.length - 1]!.x.toFixed(1)},${padT + plotH} L${linePts[0]!.x.toFixed(1)},${padT + plotH} Z`
+    : "";
+  const ticks = niceTicks(yMin, yMax, 5);
+
+  // Datas do eixo: espaçadas pelo calendário, sem encavalar (mín. 90px entre elas).
+  const xLabels: { x: number; text: string; anchor: "start" | "middle" | "end" }[] = [];
+  {
+    const lastX = xFor(data.length - 1);
+    const wanted = 6;
+    for (let k = 0; k <= wanted; k++) {
+      const target = firstDay + (daySpan * k) / wanted;
+      let best = 0;
+      for (let i = 1; i < data.length; i++) {
+        if (Math.abs(dayNumber(data[i]!.dayKey) - target) < Math.abs(dayNumber(data[best]!.dayKey) - target)) best = i;
+      }
+      const x = xFor(best);
+      const tooCloseToPrev = xLabels.length && x - xLabels[xLabels.length - 1]!.x < 90;
+      const tooCloseToLast = k < wanted && lastX - x < 90;
+      if (tooCloseToPrev || tooCloseToLast) continue;
+      xLabels.push({
+        x,
+        text: data[best]!.label.slice(0, 5),
+        anchor: k === 0 ? "start" : k === wanted ? "end" : "middle",
+      });
+    }
+  }
+
+  const current = data[data.length - 1]![laneKey].latest;
+  const hover = hoverIdx != null ? data[hoverIdx] : null;
+  const hoverVal = hover ? hover[laneKey].latest : null;
+  const hoverIsOut = hoverIdx != null && flags[hoverIdx];
+
+  function idxFromEvent(e: React.MouseEvent<SVGRectElement>) {
+    const svg = e.currentTarget.ownerSVGElement;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < data.length; i++) {
+      const dist = Math.abs(xFor(i) - x);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-b from-white to-slate-50/40 p-4">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <span className="h-2 w-2 rounded-full" style={{ background: meta.color }} />
+            {meta.label}
+          </div>
+          <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+            {hover && hoverVal != null ? fmtMoneyBR(hoverVal) : current == null ? "—" : fmtMoneyBR(current)}
+          </div>
+          <div className="text-xs text-slate-500">
+            {hover ? `em ${hover.label}${hoverIsOut ? " · fora da curva" : ""}` : meta.hint}
+          </div>
+        </div>
+        {showTrend ? (
+          <div className="flex flex-col items-end gap-1 text-right">
+            <TrendBadge trend={trend} />
+            {trend ? (
+              <div className="text-xs leading-relaxed text-slate-500">
+                {fmtSignedMoneyBR(trend.perMonthCents)}/mês · {fmtPct(trend.periodPct)} no período
+                <br />
+                Em 30 dias: ~{fmtMoneyBR(Math.round(trend.in30Cents))} · confiança {trend.reliable}
+                {trend.reliable === "fraca" ? " (oscila muito)" : ""}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[620px]" role="img" aria-label={meta.label}>
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={meta.color} stopOpacity="0.28" />
+              <stop offset="100%" stopColor={meta.color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={padL} x2={W - padR} y1={yFor(t)} y2={yFor(t)} stroke="#e2e8f0" strokeWidth="1" />
+              <text x={padL - 10} y={yFor(t) + 4} textAnchor="end" className="fill-slate-400 text-[12px]">
+                {fmtCompactBR(t)}
+              </text>
+            </g>
+          ))}
+
+          {area ? <path d={area} fill={`url(#${gradId})`} /> : null}
+          {line ? (
+            <path d={line} fill="none" stroke={meta.color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+          ) : null}
+
+          {showTrend && trend ? (
+            <line
+              x1={xForDay(firstDay)}
+              y1={yFor(trend.reg.intercept + trend.reg.slopePerDay * firstDay)}
+              x2={xForDay(lastDay)}
+              y2={yFor(trend.reg.intercept + trend.reg.slopePerDay * lastDay)}
+              stroke={meta.dark}
+              strokeWidth="1.5"
+              strokeDasharray="6 5"
+              strokeOpacity="0.7"
+            />
+          ) : null}
+
+          {hideOutliers
+            ? data.map((d, i) => {
+                const v = d[laneKey].latest;
+                if (!flags[i] || v == null) return null;
+                const top = v > yMax;
+                const y = top ? padT + 6 : padT + plotH - 6;
+                return (
+                  <g key={`out-${d.dayKey}`}>
+                    <title>{`${d.label}: ${fmtMoneyBR(v)} — fora da curva (ignorado)`}</title>
+                    <circle cx={xFor(i)} cy={y} r="4" fill="#fff" stroke="#f43f5e" strokeWidth="1.5" />
+                  </g>
+                );
+              })
+            : null}
+
+          {props.selectedDayKey
+            ? data.map((d, i) =>
+                d.dayKey === props.selectedDayKey ? (
+                  <line
+                    key="sel"
+                    x1={xFor(i)}
+                    x2={xFor(i)}
+                    y1={padT}
+                    y2={padT + plotH}
+                    stroke={meta.dark}
+                    strokeOpacity="0.35"
+                  />
+                ) : null
+              )
+            : null}
+
+          {hover && hoverVal != null ? (
+            <g pointerEvents="none">
+              <line x1={xFor(hoverIdx!)} x2={xFor(hoverIdx!)} y1={padT} y2={padT + plotH} stroke="#94a3b8" strokeDasharray="3 4" />
+              <circle cx={xFor(hoverIdx!)} cy={yFor(hoverVal)} r="5.5" fill={meta.color} stroke="#fff" strokeWidth="2.5" />
+            </g>
+          ) : null}
+
+          {current != null && !(hideOutliers && flags[data.length - 1]) ? (
+            <g pointerEvents="none">
+              <circle cx={xFor(data.length - 1)} cy={yFor(current)} r="9" fill={meta.color} opacity="0.18" />
+              <circle cx={xFor(data.length - 1)} cy={yFor(current)} r="4.5" fill={meta.color} stroke="#fff" strokeWidth="2" />
+            </g>
+          ) : null}
+
+          {xLabels.map((l) => (
+            <text key={`${l.x}-${l.text}`} x={l.x} y={H - 8} textAnchor={l.anchor} className="fill-slate-400 text-[12px]">
+              {l.text}
+            </text>
+          ))}
+
+          <rect
+            x={padL}
+            y={padT}
+            width={plotW}
+            height={plotH}
+            fill="transparent"
+            className="cursor-crosshair"
+            onMouseMove={(e) => props.onHover(idxFromEvent(e))}
+            onMouseLeave={() => props.onHover(null)}
+            onClick={(e) => {
+              const i = idxFromEvent(e);
+              if (i != null) props.onSelect(data[i]!.dayKey);
+            }}
+          />
+        </svg>
+      </div>
     </div>
   );
 }
