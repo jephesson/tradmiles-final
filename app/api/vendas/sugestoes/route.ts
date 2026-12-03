@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { clampInt, endOfYearExclusive, passengerLimitFor, pointsField, startOfYear } from "../../_helpers/sales";
-import { saleMeetsCedenteMinPts } from "@/lib/vendas/cedenteMinPts";
+import { MAX_LEFTOVER_POINTS, isMaxLeftover, saleMeetsCedenteMinPts } from "@/lib/vendas/cedenteMinPts";
 import { purchaseNumeroVariants, pvSemTaxaFromSaleFields } from "@/lib/payouts/purchaseFinalizeMetrics";
 
 type Program = "LATAM" | "SMILES" | "LIVELO" | "ESFERA" | "IBERIA";
@@ -21,8 +21,8 @@ function scoreMedia(score?: {
 }
 
 function priorityBucket(leftover: number) {
-  if (leftover >= 0 && leftover <= 2000) return { bucket: 0, label: "MAX" as const };
-  if (leftover >= 3000 && leftover <= 10000) return { bucket: 3, label: "BAIXA" as const };
+  if (isMaxLeftover(leftover)) return { bucket: 0, label: "MAX" as const };
+  if (leftover > MAX_LEFTOVER_POINTS && leftover <= 10000) return { bucket: 3, label: "BAIXA" as const };
   if (leftover > 10000) return { bucket: 1, label: "OK" as const };
   return { bucket: 2, label: "MEIO" as const };
 }

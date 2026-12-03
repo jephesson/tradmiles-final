@@ -1,7 +1,9 @@
-/** Emissão MAX: sobra de 0 a 2.000 pontos (fecha a conta com o mínimo possível). */
+/** Emissão MAX: sobra até 3.000 pontos (fecha a conta com o mínimo possível). */
+export const MAX_LEFTOVER_POINTS = 3000;
+
 export function isMaxLeftover(leftoverPoints: number) {
   const n = Math.trunc(Number(leftoverPoints) || 0);
-  return n >= 0 && n <= 2000;
+  return n >= 0 && n <= MAX_LEFTOVER_POINTS;
 }
 
 /** Sem piso, ou pts/CPF da emissão ≥ piso, ou emissão MAX. */

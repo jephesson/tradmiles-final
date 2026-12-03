@@ -45,7 +45,7 @@ import {
 } from "@/lib/latam/parseReceiptPdf";
 import { DEFAULT_TARGET_MARKUP_CENTS } from "@/lib/purchases/purchaseDefaults";
 import { buildClientChargeMessage } from "@/lib/vendas/buildClientChargeMessage";
-import { saleMeetsCedenteMinPts } from "@/lib/vendas/cedenteMinPts";
+import { MAX_LEFTOVER_POINTS, isMaxLeftover, saleMeetsCedenteMinPts } from "@/lib/vendas/cedenteMinPts";
 import { formatDateBR } from "@/lib/dates/brazilCalendar";
 
 type Program = "LATAM" | "SMILES" | "LIVELO" | "ESFERA" | "IBERIA";
@@ -389,8 +389,8 @@ function programToKey(p: Program): ProgramKey {
 }
 
 function priorityBucket(leftover: number) {
-  if (leftover >= 0 && leftover <= 2000) return { bucket: 0, label: "MAX" as const };
-  if (leftover >= 3000 && leftover <= 10000) return { bucket: 3, label: "BAIXA" as const };
+  if (isMaxLeftover(leftover)) return { bucket: 0, label: "MAX" as const };
+  if (leftover > MAX_LEFTOVER_POINTS && leftover <= 10000) return { bucket: 3, label: "BAIXA" as const };
   if (leftover > 10000) return { bucket: 1, label: "OK" as const };
   return { bucket: 2, label: "MEIO" as const };
 }
@@ -965,13 +965,11 @@ export default function NovaVendaClient({
       priorityLabel:
         leftover < 0
           ? "INELIGIVEL"
-          : leftover <= 2000
+          : isMaxLeftover(leftover)
           ? "MAX"
           : leftover > 10000
           ? "OK"
-          : leftover >= 3000
-          ? "BAIXA"
-          : "MEIO",
+          : "BAIXA",
       alerts: leftover < 0 ? ["PONTOS_INSUFICIENTES"] : [],
     };
   }
@@ -3110,6 +3108,21 @@ export default function NovaVendaClient({
                 Mostrando <span className="font-semibold text-slate-700">todos os elegíveis</span>. Use a
                 busca para filtrar.
               </p>
+              {(() => {
+                const maxCount = visibleSuggestions.filter((x) => x.priorityLabel === "MAX").length;
+                return maxCount ? (
+                  <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900 ring-1 ring-emerald-200">
+                    <Sparkles className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+                    <span>
+                      <b>
+                        {maxCount} conta{maxCount === 1 ? "" : "s"} com prioridade máxima
+                      </b>{" "}
+                      — sobra{maxCount === 1 ? "" : "m"} até {fmtInt(MAX_LEFTOVER_POINTS)} pts depois desta venda. Estão
+                      no topo, em verde.
+                    </span>
+                  </div>
+                ) : null;
+              })()}
               {milheiroCents > 0 ? (
                 (() => {
                   const loss = visibleSuggestions.filter(
@@ -3141,9 +3154,9 @@ export default function NovaVendaClient({
             <div className="bg-white">
               <div className="hidden border-b border-slate-200/80 bg-slate-50/70 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 lg:grid lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.75fr)_auto] lg:gap-5 sm:px-6">
                 <div>Conta</div>
-                <div>CPFs (passageiros{program === "LATAM" ? " · 365 dias" : " · no ano"})</div>
-                <div>Pontos</div>
-                <div className="text-right">Milheiro residual</div>
+                <div>CPFs livres após a venda{program === "LATAM" ? " (365 dias)" : " (no ano)"}</div>
+                <div>Pontos que sobram</div>
+                <div className="text-right">Custo do milheiro · lucro</div>
                 <div className="w-[92px]" />
               </div>
 
@@ -3175,6 +3188,7 @@ export default function NovaVendaClient({
                     s.residualMilheiroCents != null &&
                     milheiroCents < s.residualMilheiroCents;
                   const blocked = Boolean(s.cedente.historicoBloqueio);
+                  const isMax = s.priorityLabel === "MAX";
 
                   return (
                     <div
@@ -3182,9 +3196,9 @@ export default function NovaVendaClient({
                       className={cn(
                         "tm-row-in grid gap-4 px-5 py-4 transition sm:px-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.75fr)_auto] lg:items-center lg:gap-5",
                         rowLoss
-                          ? "bg-rose-50/70 shadow-[inset_4px_0_0_0_#e11d48]"
-                          : blocked
-                            ? "bg-red-50/40 shadow-[inset_4px_0_0_0_#dc2626]"
+                          ? "bg-red-50/60 shadow-[inset_4px_0_0_0_#dc2626]"
+                          : isMax
+                            ? "bg-emerald-50/70 shadow-[inset_5px_0_0_0_#059669] hover:bg-emerald-50"
                             : "hover:bg-slate-50/70"
                       )}
                       title={rowLoss ? "Vendendo abaixo do milheiro residual: dá prejuízo nesta conta" : undefined}
@@ -3218,26 +3232,28 @@ export default function NovaVendaClient({
                           <div className="mt-0.5 text-xs text-slate-500">
                             {s.cedente.identificador} · {s.cedente.owner.name.split(" ")[0]} (@{s.cedente.owner.login})
                           </div>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            {blocked ? (
+                          {isMax ? (
+                            <div className="mt-1.5">
                               <span
-                                className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-sm"
+                                className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm"
+                                title={`Prioridade máxima: a conta fica com até ${fmtInt(MAX_LEFTOVER_POINTS)} pts depois desta venda`}
+                              >
+                                <Sparkles className="h-3 w-3" strokeWidth={2.5} aria-hidden />
+                                Prioridade máxima · zera a conta
+                              </span>
+                            </div>
+                          ) : null}
+                          {blocked ? (
+                            <div className="mt-1.5">
+                              <span
+                                className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white"
                                 title={`Esta conta já foi bloqueada na ${s.program}. Limite de ${s.paxLimit} passageiros.`}
                               >
                                 <ShieldAlert className="h-3 w-3" strokeWidth={2.5} aria-hidden />
                                 Já teve bloqueio · máx {s.paxLimit} CPFs
                               </span>
-                            ) : null}
-                            <span
-                              className={cn(
-                                "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold",
-                                badgeClass(s.priorityLabel)
-                              )}
-                              title="Prioridade pela sobra de pontos"
-                            >
-                              {s.priorityLabel}
-                            </span>
-                          </div>
+                            </div>
+                          ) : null}
                         </div>
                       </div>
 
@@ -3282,31 +3298,25 @@ export default function NovaVendaClient({
                                     : "Nada vendido ainda desta compra: residual = milheiro original.",
                                 ].join(" ")}
                               >
-                                <div className="text-[11px] text-slate-500 lg:hidden">Milheiro residual</div>
-                                <span
-                                  className={cn("tabular-nums text-base font-bold", loss ? "text-rose-700" : "text-slate-900")}
-                                >
+                                <div className="text-xs text-slate-500 lg:hidden">Custo do milheiro</div>
+                                <div className="text-base font-semibold tabular-nums text-slate-900">
                                   {fmtMoneyBR(resid)}
-                                </span>
-                                <div className="text-[11px] text-slate-500">
-                                  {(s.soldPointsFromCompra || 0) > 0 ? (
-                                    <>
-                                      compra <span className="line-through">{fmtMoneyBR(orig)}</span>
-                                    </>
-                                  ) : (
-                                    s.compraNumero
-                                  )}
+                                  <span className="text-xs font-normal text-slate-500">/mil</span>
                                 </div>
                                 {hasSale ? (
-                                  <span
+                                  <div
                                     className={cn(
-                                      "mt-1 inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-bold",
-                                      loss ? "bg-rose-600 text-white" : "bg-emerald-100 text-emerald-800"
+                                      "mt-0.5 text-sm font-semibold tabular-nums",
+                                      loss ? "text-red-600" : "text-emerald-700"
                                     )}
                                   >
-                                    {loss ? `Prejuízo ${fmtMoneyBR(-marginCents)}/mil` : `+${fmtMoneyBR(marginCents)}/mil`}
-                                  </span>
-                                ) : null}
+                                    {loss
+                                      ? `Prejuízo ${fmtMoneyBR(-marginCents)}/mil`
+                                      : `Lucro ${fmtMoneyBR(marginCents)}/mil`}
+                                  </div>
+                                ) : (
+                                  <div className="mt-0.5 text-xs text-slate-400">informe o milheiro de venda</div>
+                                )}
                               </div>
                             );
                           })()
@@ -4926,18 +4936,15 @@ function CopyField({
   );
 }
 
-/* ---------- Réguas da escolha de cedente ---------- */
+/* ---------- Colunas da escolha de cedente ---------- */
+/* Cores: cinza = informação · amarelo = atenção · vermelho = problema · verde = lucro. */
 
-/**
- * Um quadradinho por CPF do limite: cinza = já usado, azul = esta venda, verde = sobra depois.
- * Vermelho quando a venda passa do limite.
- */
+/** CPFs que ficam livres depois desta venda. */
 function CpfMeter({
   used,
   need,
   limit,
   overflow,
-  compact = false,
 }: {
   used: number;
   need: number;
@@ -4951,68 +4958,41 @@ function CpfMeter({
   const after = lim - u - n;
   const over = overflow || after < 0;
   const free = Math.max(0, after);
-  const cells = Math.max(lim, u + n);
+  const tone = over || free === 0 ? "red" : free <= 2 ? "amber" : "slate";
+  const pct = Math.min(100, ((u + n) / lim) * 100);
 
   return (
     <div className="min-w-0">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="text-sm">
-          <span className="text-slate-500">Usa </span>
-          <b className={cn("tabular-nums", over ? "text-rose-700" : "text-sky-700")}>{n}</b>
-          <span className="text-slate-500"> CPF{n === 1 ? "" : "s"} · </span>
-          {over ? (
-            <b className="text-rose-700">passa {fmtInt(-after)} do limite</b>
-          ) : (
-            <>
-              <span className="text-slate-500">sobram </span>
-              <b className={cn("tabular-nums", free === 0 ? "text-amber-700" : "text-emerald-700")}>{free}</b>
-            </>
+      <div className="flex items-baseline gap-1.5">
+        <span
+          className={cn(
+            "text-xl font-bold tabular-nums",
+            tone === "red" ? "text-red-600" : tone === "amber" ? "text-amber-600" : "text-slate-900"
           )}
-        </div>
-        <div className="shrink-0 text-[11px] tabular-nums text-slate-400">
-          {Math.min(u + n, cells)}/{lim}
-        </div>
+        >
+          {over ? `+${-after}` : free}
+        </span>
+        <span className="text-sm text-slate-600">
+          {over ? "acima do limite" : free === 1 ? "CPF livre depois" : "CPFs livres depois"}
+        </span>
       </div>
-      <div
-        className={cn("mt-1.5 grid gap-[3px]", compact ? "max-w-[260px]" : "")}
-        style={{ gridTemplateColumns: `repeat(${cells}, minmax(0, 1fr))` }}
-        aria-label={`${u} CPFs já usados, ${n} nesta venda, ${free} sobram de ${lim}`}
-      >
-        {Array.from({ length: cells }).map((_, i) => {
-          const kind = i < u ? "used" : i < u + n ? (i >= lim ? "over" : "sale") : "free";
-          return (
-            <span
-              key={i}
-              className={cn(
-                "h-2.5 rounded-[3px]",
-                kind === "used" && "bg-slate-300",
-                kind === "sale" && (over ? "bg-rose-500" : "bg-sky-500"),
-                kind === "over" && "bg-rose-600",
-                kind === "free" && "bg-emerald-100 ring-1 ring-inset ring-emerald-300"
-              )}
-            />
-          );
-        })}
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+        <div
+          className={cn(
+            "h-full rounded-full",
+            tone === "red" ? "bg-red-500" : tone === "amber" ? "bg-amber-400" : "bg-slate-400"
+          )}
+          style={{ width: `${pct}%` }}
+        />
       </div>
-      <div className="mt-1 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
-        <span>
-          <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-slate-300 align-middle" />
-          {u} já usado{u === 1 ? "" : "s"}
-        </span>
-        <span>
-          <span className={cn("mr-1 inline-block h-2 w-2 rounded-sm align-middle", over ? "bg-rose-500" : "bg-sky-500")} />
-          {n} nesta venda
-        </span>
-        <span>
-          <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-emerald-200 align-middle" />
-          {free} livre{free === 1 ? "" : "s"}
-        </span>
+      <div className="mt-1 text-xs text-slate-500">
+        {u + n} de {lim} usados · esta venda usa {n}
       </div>
     </div>
   );
 }
 
-/** Barra de pontos: quanto a venda leva do saldo e quanto sobra. */
+/** Pontos que sobram na conta depois desta venda. */
 function PointsMeter({
   have,
   need,
@@ -5025,34 +5005,27 @@ function PointsMeter({
   suggestedPerPax: number;
 }) {
   const h = Math.max(0, have || 0);
-  const nd = Math.max(0, need || 0);
-  const left = h - nd;
-  const pct = h > 0 ? Math.min(100, (nd / h) * 100) : 100;
+  const left = h - Math.max(0, need || 0);
   return (
     <div className="min-w-0">
-      <div className="flex items-baseline justify-between gap-2 text-sm">
-        <div>
-          <span className="text-slate-500">Sobram </span>
-          <b className={cn("tabular-nums", left < 0 ? "text-rose-700" : "text-slate-900")}>{fmtInt(left)}</b>
-          <span className="text-slate-500"> pts</span>
-        </div>
-        <div className="shrink-0 text-[11px] tabular-nums text-slate-400">de {fmtInt(h)}</div>
+      <div className="flex items-baseline gap-1.5">
+        <span
+          className={cn(
+            "text-xl font-bold tabular-nums",
+            left < 0 ? "text-red-600" : isMaxLeftover(left) ? "text-emerald-700" : "text-slate-900"
+          )}
+        >
+          {fmtInt(left)}
+        </span>
+        <span className="text-sm text-slate-600">pts sobram</span>
       </div>
-      <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-emerald-100 ring-1 ring-inset ring-emerald-200">
-        <div className="h-full rounded-full bg-sky-500" style={{ width: `${pct}%` }} />
+      <div className="mt-1 text-xs text-slate-500">
+        tem {fmtInt(h)}
+        {perPax > 0 ? ` · ${fmtInt(perPax)} por CPF` : ""}
       </div>
-      <div className="mt-1 text-[11px] text-slate-500">
-        {perPax > 0 ? (
-          <>
-            {fmtInt(perPax)} pts por CPF
-            {suggestedPerPax > 0 ? (
-              <span className="font-semibold text-amber-700"> · abaixo da média {fmtInt(suggestedPerPax)}</span>
-            ) : null}
-          </>
-        ) : (
-          `${fmtInt(nd)} pts nesta venda`
-        )}
-      </div>
+      {suggestedPerPax > 0 ? (
+        <div className="mt-0.5 text-xs text-amber-700">Média por CPF abaixo do ideal ({fmtInt(suggestedPerPax)})</div>
+      ) : null}
     </div>
   );
 }
