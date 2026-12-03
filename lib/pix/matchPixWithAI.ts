@@ -36,8 +36,10 @@ Como decidir:
    alreadyPaidSaleIds com elas e suggestedSaleIds vazio.
 4. EMPLOYEE: o pagador é claramente um funcionário (primeiro nome bate). COMPANY_INTERNAL: a própria empresa.
    UNKNOWN: valor simbólico, pagador sem relação com nenhum cliente, ou dúvida grande.
-5. Se mais de uma combinação serve e nada desempata, devolva a mais antiga com confidence "baixa" e diga isso no reason.
-6. reason: uma ou duas frases em português simples para o dono conferir, citando os números das vendas
+5. Pagador não identificado (null): não descarte. Se UMA venda pendente tem exatamente o valor do Pix, sugira ela
+   (confidence "media"); se várias têm o mesmo valor, devolva todas com confidence "baixa".
+6. Se mais de uma combinação serve e nada desempata, devolva a mais antiga com confidence "baixa" e diga isso no reason.
+7. reason: uma ou duas frases em português simples para o dono conferir, citando os números das vendas
    (ex. "Pagador é a Vooir (Alex Frota). VE04185 + VE04189 somam R$ 3.202,23, igual ao Pix.").`;
 
 function fmtMoney(cents: number) {

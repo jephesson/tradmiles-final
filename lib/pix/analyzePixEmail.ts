@@ -187,7 +187,16 @@ export async function analyzeParsedPix(args: {
       learnedAliases,
       pixAt,
     });
-    if (aiMatch) match = aiMatch;
+    // A IA só substitui a regra quando traz algo: "não achei" não apaga uma sugestão que a regra encontrou.
+    if (aiMatch) {
+      const aiHasAnswer =
+        aiMatch.suggestedSales.length > 0 ||
+        aiMatch.matchKind === "already_paid" ||
+        aiMatch.classification === "EMPLOYEE" ||
+        aiMatch.classification === "COMPANY_INTERNAL";
+      if (aiHasAnswer || !match.suggestedSales.length) match = aiMatch;
+      else if (aiMatch.aiReason) match = { ...match, aiReason: `IA em dúvida: ${aiMatch.aiReason}` };
+    }
   }
 
   return { parsed, match };

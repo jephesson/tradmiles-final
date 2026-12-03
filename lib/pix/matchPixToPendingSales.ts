@@ -533,6 +533,23 @@ export function classifyAndMatchPix(args: {
     };
   }
 
+  // 1a) Banco não trouxe o nome do pagador: se só UMA venda pendente tem exatamente esse valor, é ela.
+  if (!payerNorm) {
+    const sameValue = pendingSales.filter((s) => s.totalCents === parsed.amountCents);
+    if (sameValue.length === 1) {
+      const only = sameValue[0]!;
+      return {
+        classification: "CLIENT_PAYMENT",
+        classificationLabel: `Valor igual à única venda pendente com ${fmtMoney(parsed.amountCents)} · ${only.clienteNome}`,
+        suggestedSales: [mapSale(only, parsed.amountCents, "única pendente com este valor (pagador não identificado)")],
+        matchKind: "exact",
+        matchedTotalCents: only.totalCents,
+        amountDiffCents: 0,
+        employeeName: null,
+      };
+    }
+  }
+
   // 1b) Já baixado: uma venda paga com o valor exato, ou um lote pago que soma o Pix certinho.
   const pixAtDate = args.pixAt ? new Date(args.pixAt) : null;
   const pixAtValid = pixAtDate && Number.isFinite(pixAtDate.getTime()) ? pixAtDate : null;
