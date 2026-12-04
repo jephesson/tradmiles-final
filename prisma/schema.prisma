@@ -3163,3 +3163,24 @@ model EmissorInvite {
   @@map("emissor_invites")
 }
 
+
+/** Sessão do painel do bot LF Viagens (chatbot.lfviagens.com), entregue pela extensão. Um por time. */
+model LfBotConnection {
+  id   String @id @default(cuid())
+  team String @unique
+
+  /** Cookies do painel (JSON {nome: valor}) criptografados com AES-GCM. */
+  cookiesEnc String @default("")
+  status     String @default("OK") // OK | EXPIRED
+
+  connectedByLogin String?
+  connectedAt      DateTime?
+  lastOkAt         DateTime?
+  lastError        String?
+
+  lastToggleByLogin String?
+  lastToggleAt      DateTime?
+  lastToggleTo      Boolean?
+
+  updatedAt DateTime @updatedAt
+}

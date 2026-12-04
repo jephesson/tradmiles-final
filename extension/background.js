@@ -62,74 +62,36 @@ async function appApi(path, init) {
 }
 
 /* ---------- Bot LF Viagens (chatbot.lfviagens.com) ---------- */
-const LF_BOT = "https://chatbot.lfviagens.com";
+const LF_BOT_URL = "https://chatbot.lfviagens.com/";
 
-/** Chama o painel do bot com o login que já está aberto neste Chrome. */
-async function lfBotFetch(path, init) {
-  try {
-    const res = await fetch(`${LF_BOT}${path}`, {
-      credentials: "include",
-      cache: "no-store",
-      ...(init || {}),
-      headers: { Accept: "application/json", ...((init && init.headers) || {}) },
-    });
-    const json = await res.json().catch(() => null);
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, needLogin: true, error: "Entre no painel do bot neste Chrome." };
-    }
-    if (!res.ok || json?.success === false) {
-      return { ok: false, error: json?.message || json?.error || `Painel do bot respondeu ${res.status}.` };
-    }
-    return { ok: true, data: json?.data ?? json };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Painel do bot fora do ar." };
+/**
+ * Entrega ao TradeMiles o login do painel do bot que está neste Chrome, para o time
+ * inteiro ligar/desligar pelo site. Depois tira esse login daqui: o servidor passa a
+ * renovar a sessão sozinho, e duas cópias da mesma sessão derrubariam uma à outra.
+ */
+async function lfBotConnect() {
+  const cookies = await chrome.cookies.getAll({ url: LF_BOT_URL });
+  if (!cookies.length) {
+    return { ok: false, needLogin: true, error: "Entre no painel do bot neste Chrome e clique Conectar de novo." };
   }
-}
-
-function lfBotStatusShape(d) {
-  return {
-    isEnabled: Boolean(d?.isEnabled),
-    preferenceEnabled: Boolean(d?.preferenceEnabled ?? d?.isEnabled),
-    source: d?.source || "preference",
-    overrideExpiresAt: d?.overrideExpiresAt || null,
-    nextTransitionAt: d?.nextTransitionAt || null,
-  };
-}
-
-async function lfBotStatus() {
-  const r = await lfBotFetch("/dashboard/bot-status");
-  return r.ok ? { ok: true, data: lfBotStatusShape(r.data) } : r;
-}
-
-/** Igual ao botão do painel: PUT bot-status e, ao ligar, inicia o worker. */
-async function lfBotSet(enabled) {
-  const put = await lfBotFetch("/dashboard/bot-status", {
-    method: "PUT",
+  const res = await appApi("/api/lf-bot/connect", {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ isEnabled: Boolean(enabled) }),
+    body: JSON.stringify({ cookies: cookies.map((c) => ({ name: c.name, value: c.value })) }),
   });
-  if (!put.ok) return put;
-  if (enabled) {
-    const w = await lfBotFetch("/dashboard/worker/status");
-    const running = Boolean(w.ok && (w.data?.running || w.data?.isRunning || w.data?.status === "running" || w.data?.connected));
-    if (!running) {
-      await lfBotFetch("/dashboard/worker/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-    }
+  if (!res.ok) return res;
+  for (const c of cookies) {
+    const host = c.domain.replace(/^\./, "");
+    await chrome.cookies.remove({ url: `https://${host}${c.path || "/"}`, name: c.name }).catch(() => null);
   }
-  return lfBotStatus();
+  return { ok: true, data: res.data };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type === "TM_BOT_STATUS") {
-    lfBotStatus().then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "TM_BOT_SET") {
-    lfBotSet(Boolean(msg.enabled)).then(sendResponse);
+  if (msg?.type === "TM_BOT_CONNECT") {
+    lfBotConnect()
+      .then(sendResponse)
+      .catch((e) => sendResponse({ ok: false, error: e instanceof Error ? e.message : "Falha ao conectar." }));
     return true;
   }
   if (msg?.type === "TM_VF_CAPTURE") {

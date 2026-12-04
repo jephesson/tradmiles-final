@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "TradeMiles LATAM Fill",
-  "version": "0.2.69",
+  "version": "0.2.70",
   "description": "Preenche passageiros e pagamento LATAM (REDEMPTION), a emissão do parceiro Voar Fácil e liga/desliga o bot LF Viagens pelo TradeMiles.",
   "permissions": [
     "storage",
     "activeTab",
-    "tabs"
+    "tabs",
+    "cookies"
   ],
   "host_permissions": [
     "https://www.latamairlines.com/*",

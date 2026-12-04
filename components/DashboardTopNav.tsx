@@ -23,6 +23,7 @@ import { readViewAsEmissorClient, stopViewAsEmissor } from "@/lib/viewAsEmissor"
 import { getSession, type Session } from "@/lib/auth";
 import SessionIdleClock from "@/components/SessionIdleClock";
 import { useDashboardNav } from "@/components/DashboardNavContext";
+import LfBotNavPill from "@/components/home/LfBotNavPill";
 
 const NAVY = "#0c2340";
 
@@ -113,7 +114,7 @@ function UserChip({ session }: { session: Session | null }) {
       >
         {userInitials(session.name)}
       </div>
-      <div className="hidden min-w-0 leading-tight lg:block">
+      <div className="hidden min-w-0 leading-tight min-[1800px]:block">
         <div className="truncate text-[13px] font-semibold text-white">{session.name}</div>
         <div className="mt-0.5 truncate text-[10px] text-white/70">
           @{session.login}
@@ -171,10 +172,11 @@ export default function DashboardTopNav() {
 
   return (
     <header
-      className="z-50 shrink-0 border-b border-white/10 shadow-[0_8px_24px_-12px_rgba(12,35,64,0.45)]"
-      style={{ backgroundColor: NAVY }}
+      className="relative z-50 shrink-0 border-b border-white/10 shadow-[0_10px_30px_-14px_rgba(12,35,64,0.55)]"
+      style={{ background: `linear-gradient(90deg, #081a31 0%, ${NAVY} 45%, #11325c 100%)` }}
     >
-      <div className="flex items-center gap-2 px-2 py-2 sm:gap-3 sm:px-4">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-sky-300/30 to-transparent" aria-hidden />
+      <div className="flex h-14 items-center gap-2 px-2 sm:gap-3 sm:px-4">
         <button
           type="button"
           className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white/90 hover:bg-white/10 lg:hidden"
@@ -184,7 +186,7 @@ export default function DashboardTopNav() {
         >
           <Menu className="h-6 w-6" />
         </button>
-        <Link href="/dashboard" className="flex min-w-0 shrink-0 items-center gap-2.5 pr-1">
+        <Link href="/dashboard" className="flex min-w-0 shrink-0 items-center gap-2.5 pr-2 lg:border-r lg:border-white/10 lg:pr-4">
           <Image
             src="/trademiles.png"
             alt=""
@@ -230,95 +232,98 @@ export default function DashboardTopNav() {
             Dívida cartões
           </div>
         ) : (
-          <nav
-            className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto lg:flex [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            aria-label="Atalhos principais"
-          >
-            {ITEMS.map((item) => {
-              const active = item.match(pathname);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold transition-colors",
-                    active
-                      ? "bg-white text-[#0c2340] shadow-sm"
-                      : "text-white/75 hover:bg-white/10 hover:text-white"
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
-                  <span className="whitespace-nowrap">{item.label}</span>
-                </Link>
-              );
-            })}
+          <nav className="hidden min-w-0 flex-1 items-center gap-2 lg:flex" aria-label="Atalhos principais">
+            {/* Navegação: grupo discreto; rótulos aparecem em telas largas (ícone + dica nas menores) */}
+            <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.06] p-1 ring-1 ring-white/10">
+              {ITEMS.map((item) => {
+                const active = item.match(pathname);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={item.label}
+                    aria-label={item.label}
+                    className={cn(
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-semibold transition-colors",
+                      active ? "bg-white text-[#0c2340] shadow-sm" : "text-white/70 hover:bg-white/10 hover:text-white"
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                    <span className={cn("whitespace-nowrap", active ? "inline" : "hidden min-[1800px]:inline")}>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
 
             <EmailAlertasNav />
 
-            <span className="mx-1 h-5 w-px shrink-0 bg-white/20" aria-hidden />
-
-            <Link
-              href="/dashboard/vendas"
-              title={
-                hasPending
-                  ? `${pending} venda${pending === 1 ? "" : "s"} pendente${
-                      pending === 1 ? "" : "s"
-                    } de pagamento`
-                  : "Nenhuma venda pendente de pagamento"
-              }
-              className={cn(
-                "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold transition-all",
-                hasPending
-                  ? cn(
-                      "bg-sky-500 text-white shadow-md shadow-sky-900/30 ring-2 ring-sky-300/50",
-                      "tm-pending-glow"
-                    )
-                  : painelActive
-                    ? "bg-sky-500 text-white"
-                    : "bg-sky-400/15 text-sky-100 ring-1 ring-sky-300/25 hover:bg-sky-400/25"
-              )}
-            >
-              <LayoutDashboard className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="whitespace-nowrap">Painel de vendas</span>
-              <span
-                className={cn(
-                  "inline-flex min-w-[1.25rem] items-center justify-center rounded-md px-1 py-0.5 text-[10px] font-bold tabular-nums leading-none",
+            <div className="ml-auto flex min-w-0 items-center gap-1.5">
+              <Link
+                href="/dashboard/vendas"
+                title={
                   hasPending
-                    ? "tm-badge-pop bg-white text-sky-700"
+                    ? `${pending} venda${pending === 1 ? "" : "s"} pendente${pending === 1 ? "" : "s"} de pagamento`
+                    : "Nenhuma venda pendente de pagamento"
+                }
+                className={cn(
+                  "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold transition-all",
+                  hasPending
+                    ? cn("bg-sky-500 text-white shadow-md shadow-sky-900/30 ring-2 ring-sky-300/50", "tm-pending-glow")
                     : painelActive
-                      ? "bg-sky-400/40 text-white"
-                      : "bg-sky-300/20 text-sky-100"
+                      ? "bg-sky-500 text-white"
+                      : "bg-sky-400/10 text-sky-100 ring-1 ring-sky-300/25 hover:bg-sky-400/20"
                 )}
               >
-                {pendingCount == null ? "…" : pending}
-              </span>
-            </Link>
-
-            {ACTION_ITEMS.map((item) => {
-              const active = item.match(pathname);
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
+                <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="whitespace-nowrap">
+                  <span className="hidden xl:inline">Painel de vendas</span>
+                  <span className="xl:hidden">Vendas</span>
+                </span>
+                <span
                   className={cn(
-                    "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold transition-colors",
-                    active
-                      ? "bg-emerald-500 text-white shadow-sm"
-                      : "bg-emerald-400/15 text-emerald-100 ring-1 ring-emerald-300/20 hover:bg-emerald-400/25"
+                    "inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none",
+                    hasPending ? "tm-badge-pop bg-white text-sky-700" : "bg-white/15 text-sky-50"
                   )}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="whitespace-nowrap">{item.label}</span>
-                </Link>
-              );
-            })}
+                  {pendingCount == null ? "…" : pending}
+                </span>
+              </Link>
+
+              {/* Ações: Vender em destaque, as outras discretas */}
+              <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-400/[0.08] p-1 ring-1 ring-emerald-300/20">
+                {ACTION_ITEMS.map((item, i) => {
+                  const active = item.match(pathname);
+                  const Icon = item.icon;
+                  const primary = i === 0;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      title={item.label}
+                      className={cn(
+                        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold transition-colors",
+                        primary
+                          ? "bg-emerald-500 text-white shadow-sm shadow-emerald-950/40 hover:bg-emerald-400"
+                          : active
+                            ? "bg-emerald-500/80 text-white"
+                            : "text-emerald-100/85 hover:bg-emerald-400/15 hover:text-white"
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                      <span className={cn("whitespace-nowrap", primary ? "inline" : "hidden 2xl:inline")}>{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <LfBotNavPill />
+            </div>
           </nav>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-2 pl-1">
-          <div className="hidden lg:block">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pl-1 lg:ml-0 lg:border-l lg:border-white/10 lg:pl-3">
+          <div className="hidden xl:block">
             <SessionIdleClock />
           </div>
           <UserChip session={session} />
