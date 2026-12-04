@@ -37,7 +37,7 @@ import {
   normalizeUnicoBiometriaLink,
 } from "@/lib/latam/validacaoLinks";
 import ScreenRegionPicker from "@/components/vendas/ScreenRegionPicker";
-import TelegramPassengerPicker from "@/components/vendas/TelegramPassengerPicker";
+import TelegramPassengerPicker, { type TelegramFlightApply } from "@/components/vendas/TelegramPassengerPicker";
 import VoarFacilOrderPicker from "@/components/vendas/VoarFacilOrderPicker";
 import { type VoarFacilOrderLite, voarFacilPassengerText } from "@/lib/voarfacil/order";
 
@@ -343,6 +343,8 @@ type Props = {
   /** Pedido do parceiro Voar Fácil escolhido na venda (voos + passageiros). */
   voarFacilOrder?: VoarFacilOrderLite | null;
   onVoarFacilOrder?: (order: VoarFacilOrderLite) => void;
+  /** Ordem já lida do Telegram na etapa 1: voo e passageiros entram sozinhos ao abrir. */
+  telegramPrefill?: { key: string; passengerText: string; flight: TelegramFlightApply | null } | null;
   onClose: () => void;
   onComplete: (result: {
     purchaseCode: string | null;
@@ -406,6 +408,7 @@ export default function BiometriaWizardModal({
   onSwitchCedente,
   voarFacilOrder = null,
   onVoarFacilOrder,
+  telegramPrefill = null,
   onClose,
   onComplete,
 }: Props) {
@@ -988,6 +991,25 @@ export default function BiometriaWizardModal({
     applyVoarFacil(voarFacilOrder, { openSearch: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, voarFacilOrder?.id]);
+
+  // Ordem lida do Telegram na Nova venda: preenche voo e passageiros sem ler de novo
+  const tgAppliedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      tgAppliedRef.current = null;
+      return;
+    }
+    if (!telegramPrefill || voarFacilOrder) return;
+    if (tgAppliedRef.current === telegramPrefill.key) return;
+    tgAppliedRef.current = telegramPrefill.key;
+    if (latamPassengerText.trim() && !telegramPrefill.flight) return;
+    applyFlightAndPassengers({
+      flight: telegramPrefill.flight,
+      passengerText: latamPassengerText.trim() ? latamPassengerText : telegramPrefill.passengerText,
+      openSearch: false,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, telegramPrefill?.key]);
 
   function openVoarFacil() {
     if (voarFacilOrder) applyVoarFacil(voarFacilOrder, { openSearch: false });

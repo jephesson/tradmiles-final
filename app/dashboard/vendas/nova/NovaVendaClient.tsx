@@ -34,6 +34,9 @@ import {
   weekendC1ExtraCents,
 } from "@/lib/payouts/employeeCommissionRates";
 import BiometriaWizardModal from "@/components/vendas/BiometriaWizardModal";
+import TelegramPassengerPicker, { type TelegramFlightApply } from "@/components/vendas/TelegramPassengerPicker";
+import type { TelegramSaleData } from "@/lib/telegram/parseSaleFromEmission";
+import { parsePassengerText } from "@/lib/latam/parsePassengerText";
 import VoarFacilOrderPicker from "@/components/vendas/VoarFacilOrderPicker";
 import { type VoarFacilOrderLite, voarFacilLegTotals } from "@/lib/voarfacil/order";
 import { prefetchTelegram } from "@/lib/telegram/clientCache";
@@ -673,6 +676,16 @@ export default function NovaVendaClient({
   const [departureAirportIata, setDepartureAirportIata] = useState("");
   const [departureDate, setDepartureDate] = useState("");
   const [returnDate, setReturnDate] = useState("");
+  const [tgPrefillKey, setTgPrefillKey] = useState("");
+  /** Ordem lida do Telegram na etapa 1 (os passageiros seguem para a extensão). */
+  const [tgPickerOpen, setTgPickerOpen] = useState(false);
+  const [tgPrefill, setTgPrefill] = useState<{
+    passengerText: string;
+    flight: TelegramFlightApply | null;
+    filled: string[];
+    missing: string[];
+    note: string | null;
+  } | null>(null);
 
   // Popup biometria / acesso (LATAM e Smiles, após selecionar cedente)
   const [biometriaModalOpen, setBiometriaModalOpen] = useState(false);
@@ -1512,6 +1525,68 @@ export default function NovaVendaClient({
     } finally {
       setVfReading(false);
     }
+  }
+
+  /** Preenche a etapa 1 com o que a OpenAI leu da ordem do Telegram; o que não achou fica em branco. */
+  function applyTelegramToSale(p: {
+    passengerText: string;
+    flight: TelegramFlightApply | null;
+    sale?: TelegramSaleData | null;
+  }) {
+    const s = p.sale || null;
+    const f = p.flight;
+    const filled: string[] = [];
+    const missing: string[] = [];
+
+    if (s?.program) {
+      setProgram(s.program);
+      filled.push(s.program);
+    }
+    const trip = s?.trip || f?.trip || null;
+    if (trip) {
+      setTripKind(trip === "IDA_VOLTA" ? "IDA_VOLTA" : "IDA");
+      filled.push(trip === "IDA_VOLTA" ? "ida e volta" : "só ida");
+    }
+
+    const adt = s?.adt ?? f?.adt ?? null;
+    const chd = s?.chd ?? f?.chd ?? null;
+    const inf = s?.inf ?? f?.inf ?? null;
+    if (adt !== null || chd !== null || inf !== null) {
+      setAdultPassengers(Math.max(1, Math.min(9, adt ?? 1)));
+      setChildPassengers(Math.max(0, Math.min(9, chd ?? 0)));
+      setInfantPassengers(Math.max(0, Math.min(9, inf ?? 0)));
+      filled.push(paxLabel(Math.max(1, adt ?? 1), chd ?? 0, inf ?? 0));
+    } else {
+      missing.push("passageiros");
+    }
+
+    if (s?.idaMiles) {
+      setPointsMode(s.milesKind === "POR_PAX" ? "POR_PAX" : "TOTAL");
+      setIdaStr(s.idaMiles.toLocaleString("pt-BR"));
+      setVoltaStr(s.voltaMiles ? s.voltaMiles.toLocaleString("pt-BR") : "");
+      filled.push(`milhas ${s.milesKind === "POR_PAX" ? "por passageiro" : "total"}`);
+    } else {
+      setIdaStr("");
+      setVoltaStr("");
+      missing.push("milhas");
+    }
+
+    if (s?.milheiroCents) {
+      setMilheiroStr(centsToMoneyInputBR(s.milheiroCents));
+      filled.push("milheiro");
+    } else {
+      missing.push("milheiro");
+    }
+
+    if (f?.outbound) setDepartureDate(f.outbound);
+    if (f?.inbound) setReturnDate(f.inbound);
+    if (f?.outbound) filled.push("data do voo");
+
+    const first = p.passengerText ? parsePassengerText(p.passengerText)[0] : null;
+    if (first?.lastName) setFirstPassengerLastName(first.lastName.toUpperCase());
+
+    setTgPrefill({ passengerText: p.passengerText, flight: f, filled, missing, note: s?.note || null });
+    setTgPrefillKey(String(Date.now()));
   }
 
   function applyVoarFacilToSale(o: VoarFacilOrderLite) {
@@ -2359,6 +2434,48 @@ export default function NovaVendaClient({
         }
       >
         <div className="space-y-6">
+          {saleFlow === "NORMAL" ? (
+            <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-sky-950">Ler a ordem do Telegram</div>
+                  <p className="mt-0.5 text-xs text-sky-900/70">
+                    Marque as mensagens da emissão (texto e prints): a IA preenche programa, trecho, milhas, milheiro e
+                    passageiros. O que não achar fica em branco para você completar.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTgPickerOpen(true)}
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-sky-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-sky-700"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  {tgPrefill ? "Ler de novo" : "Ler do Telegram"}
+                </button>
+              </div>
+              {tgPrefill ? (
+                <div className="mt-3 space-y-1.5 text-xs">
+                  {tgPrefill.filled.length ? (
+                    <div className="text-emerald-800">
+                      <b>Preenchido:</b> {tgPrefill.filled.join(" · ")}
+                    </div>
+                  ) : null}
+                  {tgPrefill.missing.length ? (
+                    <div className="text-amber-800">
+                      <b>Não achei, complete:</b> {tgPrefill.missing.join(" · ")}
+                    </div>
+                  ) : null}
+                  {tgPrefill.note ? <div className="text-slate-600">{tgPrefill.note}</div> : null}
+                  {tgPrefill.passengerText ? (
+                    <div className="text-slate-600">
+                      Os passageiros lidos já vão para a extensão LATAM.
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {saleFlow === "PARCEIRO" ? (
             <div className="rounded-2xl border border-sky-200 bg-sky-50/60 p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -4354,8 +4471,38 @@ export default function NovaVendaClient({
           }}
           voarFacilOrder={saleFlow === "PARCEIRO" ? voarFacilOrder : null}
           onVoarFacilOrder={saleFlow === "PARCEIRO" ? (o) => applyVoarFacilToSale(o) : undefined}
+          telegramPrefill={
+            saleFlow === "NORMAL" && tgPrefill && (tgPrefill.passengerText || tgPrefill.flight)
+              ? { key: tgPrefillKey, passengerText: tgPrefill.passengerText, flight: tgPrefill.flight }
+              : null
+          }
           onClose={() => setBiometriaModalOpen(false)}
           onComplete={completeBiometriaWizard}
+        />
+      ) : null}
+
+      {tgPickerOpen ? (
+        <TelegramPassengerPicker
+          title="Qual conversa tem a ordem?"
+          existingText=""
+          expectedCount={0}
+          wantSale
+          emission={{
+            origin: "",
+            destination: "",
+            outbound: "",
+            inbound: "",
+            trip: tripKind,
+            adt: adultPassengers,
+            chd: childPassengers,
+            inf: infantPassengers,
+            expectedCount: 0,
+          }}
+          onClose={() => setTgPickerOpen(false)}
+          onApply={(payload) => {
+            applyTelegramToSale(payload);
+            setTgPickerOpen(false);
+          }}
         />
       ) : null}
 

@@ -21,6 +21,7 @@ import {
   parseTelegramEmission,
   parseTelegramEmissionFromImages,
 } from "@/lib/telegram/parseEmission";
+import { parseSaleFromEmission } from "@/lib/telegram/parseSaleFromEmission";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,8 @@ export async function POST(req: Request) {
   const chatId = String(body?.chatId || "").trim();
   const accessHash = String(body?.accessHash || "").trim();
   const existingText = String(body?.existingText || "");
+  /** Etapa 1 da Nova venda: também tira programa, milhas, milheiro e passageiros da ordem. */
+  const wantSale = body?.wantSale === true;
   const emission = (body?.emission || {}) as TelegramEmission;
   const expectedCount = Math.max(
     0,
@@ -87,6 +90,12 @@ export async function POST(req: Request) {
       .join("\n\n");
 
     const chatText = result.texts.join("\n\n").trim();
+    const salePromise = wantSale
+      ? parseSaleFromEmission({ text: chatText, images: result.images }).catch((e) => {
+          console.error("telegram sale:", e);
+          return null;
+        })
+      : Promise.resolve(null);
     const [parsedChat, fromVision] = await Promise.all([
       chatText
         ? parsePassengerTextWithFallback(chatText, null, { expectedCount, emissionHint })
@@ -131,8 +140,11 @@ export async function POST(req: Request) {
       );
     }
 
+    const sale = await salePromise;
+
     return NextResponse.json({
       ok: true,
+      sale,
       mergedText: merged,
       extractedText: passengerText,
       chatSnippet: chatText.slice(0, 4000),

@@ -13,6 +13,7 @@ import {
   peekTelegramMessages,
   TELEGRAM_FRESH_MS,
 } from "@/lib/telegram/clientCache";
+import type { TelegramSaleData } from "@/lib/telegram/parseSaleFromEmission";
 import TelegramLoginForm from "@/components/vendas/TelegramLoginForm";
 
 export type TelegramFlightApply = {
@@ -211,7 +212,15 @@ export default function TelegramPassengerPicker(props: {
   expectedCount: number;
   emission: TelegramEmission;
   onClose: () => void;
-  onApply: (payload: { passengerText: string; flight: TelegramFlightApply | null }) => void;
+  onApply: (payload: {
+    passengerText: string;
+    flight: TelegramFlightApply | null;
+    sale?: TelegramSaleData | null;
+  }) => void;
+  /** Também extrair os dados da venda (programa, milhas, milheiro, passageiros). */
+  wantSale?: boolean;
+  /** Título do seletor (padrão: passageiros). */
+  title?: string;
 }) {
   const [cachedChats] = useState(() => peekTelegramChats<Chat>());
   const [error, setError] = useState("");
@@ -350,6 +359,7 @@ export default function TelegramPassengerPicker(props: {
           existingText: "",
           expectedCount: props.expectedCount,
           emission: props.emission,
+          wantSale: props.wantSale === true,
         }),
       });
       const json = await res.json();
@@ -396,7 +406,8 @@ export default function TelegramPassengerPicker(props: {
           chatSnippet: String(json.chatSnippet || ""),
         }),
       }).catch(() => undefined);
-      props.onApply({ passengerText: text, flight });
+      const sale = json.sale && typeof json.sale === "object" ? (json.sale as TelegramSaleData) : null;
+      props.onApply({ passengerText: text, flight, sale });
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Falha ao ler a conversa.");
     } finally {
@@ -637,7 +648,7 @@ export default function TelegramPassengerPicker(props: {
             <div className="border-b border-slate-200 bg-white px-4 pb-3 pt-3.5">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-base font-semibold tracking-tight text-slate-900">
-                  Quem mandou a ficha?
+                  {props.title || "Quem mandou a ficha?"}
                 </h2>
                 <div className="flex items-center">
                   {connected ? (
