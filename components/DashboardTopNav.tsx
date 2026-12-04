@@ -249,8 +249,8 @@ export default function DashboardTopNav() {
               >
                 <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="whitespace-nowrap">
-                  <span className="hidden xl:inline">Painel de vendas</span>
-                  <span className="xl:hidden">Vendas</span>
+                  <span className="hidden 2xl:inline">Painel de vendas</span>
+                  <span className="2xl:hidden">Vendas</span>
                 </span>
                 <span
                   className={cn(

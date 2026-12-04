@@ -33,34 +33,70 @@ export default function LfBotNavPill() {
 
   return (
     <div className="relative" ref={ref}>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        title={`Bot LF Viagens: ${label}`}
+      {/* Destaque na barra: nome + estado por extenso e a chave de ligar/desligar ali mesmo. */}
+      <div
         className={cn(
-          "relative inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
-          open ? "bg-slate-100 text-[#0c2340]" : "text-slate-600 hover:bg-slate-100 hover:text-[#0c2340]",
-          tone === "off" && !open && "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 hover:text-rose-800",
-          tone === "warn" && !open && "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
+          "inline-flex h-10 items-center gap-1 rounded-full pr-1.5 ring-1 transition-colors",
+          tone === "on" && "bg-emerald-50 text-emerald-800 ring-emerald-300",
+          tone === "off" && "bg-rose-600 text-white ring-rose-700 shadow-md shadow-rose-900/20",
+          tone === "warn" && "bg-amber-500 text-white ring-amber-600",
+          tone === "loading" && "bg-slate-50 text-slate-500 ring-slate-200"
         )}
       >
-        <Bot className="h-[18px] w-[18px] shrink-0" aria-hidden />
-        <span className="hidden whitespace-nowrap xl:inline">Bot</span>
-        <span className="relative flex h-2 w-2">
-          {tone === "on" ? <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" /> : null}
-          <span
-            className={cn(
-              "relative inline-flex h-2 w-2 rounded-full",
-              tone === "on" && "bg-emerald-500",
-              tone === "off" && "bg-rose-500",
-              tone === "warn" && "bg-amber-500",
-              tone === "loading" && "bg-slate-300"
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          title={`Bot da LF Viagens: ${label}`}
+          className="inline-flex h-10 items-center gap-2 rounded-full pl-3 pr-1 text-[13px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+        >
+          <span className="relative">
+            <Bot className="h-[18px] w-[18px] shrink-0" aria-hidden />
+            {tone === "on" ? (
+              <span className="absolute -right-0.5 -top-0.5 flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70 motion-reduce:hidden" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+            ) : null}
+          </span>
+          <span className="hidden whitespace-nowrap xl:inline">
+            {tone === "warn" ? (
+              "Conectar bot"
+            ) : (
+              <>
+                Bot
+                {tone === "on" ? <span className="hidden 2xl:inline"> ligado</span> : null}
+                {tone === "off" ? <span className="hidden 2xl:inline"> desligado</span> : null}
+              </>
             )}
-          />
-        </span>
-        <span className="sr-only">{label}</span>
-      </button>
+          </span>
+          <span className="sr-only xl:hidden">{label}</span>
+        </button>
+        {s ? (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={s.preferenceEnabled}
+            aria-label={s.preferenceEnabled ? "Desligar o bot" : "Ligar o bot"}
+            title={s.preferenceEnabled ? "Desligar o bot" : "Ligar o bot"}
+            onClick={() => void toggle()}
+            disabled={saving}
+            className={cn(
+              "relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:opacity-60",
+              s.preferenceEnabled ? "bg-emerald-500" : "bg-white/35"
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 grid h-5 w-5 place-items-center rounded-full bg-white shadow transition-all",
+                s.preferenceEnabled ? "left-[22px]" : "left-0.5"
+              )}
+            >
+              {saving ? <Loader2 className="h-3 w-3 animate-spin text-slate-400" /> : null}
+            </span>
+          </button>
+        ) : null}
+      </div>
 
       {open ? (
         <div className="absolute right-0 top-12 z-[60] w-72 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
