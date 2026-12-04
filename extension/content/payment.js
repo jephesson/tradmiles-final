@@ -37,6 +37,11 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** Deixa o React/máscara processar o caractere, sem atraso visível (~0 ms). */
+function tick() {
+  return new Promise((r) => setTimeout(r, 0));
+}
+
 function textOf(el) {
   return (el?.textContent || "").replace(/\s+/g, " ").trim();
 }
@@ -154,7 +159,7 @@ async function clearInputHard(el) {
   if (!el) return;
   el.focus?.();
   realClick(el);
-  await sleep(30);
+  await tick();
   try {
     el.select?.();
     if (typeof el.setSelectionRange === "function") {
@@ -190,10 +195,10 @@ async function clearInputHard(el) {
     })
   );
   el.dispatchEvent(new Event("change", { bubbles: true }));
-  await sleep(40);
+  await tick();
 }
 
-/** Digita caractere a caractere (máscaras React da LATAM). */
+/** Preenche caractere a caractere (máscaras React da LATAM), sem pausa visível entre eles. */
 async function typeChars(el, value, { clear = true } = {}) {
   if (!el || value == null || value === "") return false;
   const str = String(value);
@@ -231,7 +236,7 @@ async function typeChars(el, value, { clear = true } = {}) {
       })
     );
     el.dispatchEvent(new KeyboardEvent("keyup", { key: ch, bubbles: true }));
-    await sleep(25);
+    await tick();
   }
   el.dispatchEvent(new Event("change", { bubbles: true }));
   el.dispatchEvent(new Event("blur", { bubbles: true }));
@@ -556,7 +561,7 @@ async function fillAddressField(addr, root) {
 
   endEl.scrollIntoView?.({ block: "center" });
   realClick(endEl);
-  await sleep(100);
+  await tick();
   await clearInputHard(endEl);
 
   // Digita sem blur no fim — precisa da lista aberta
@@ -585,9 +590,9 @@ async function fillAddressField(addr, root) {
         inputType: "insertText",
       })
     );
-    await sleep(35);
+    await tick();
   }
-  await sleep(500);
+  await sleep(150);
 
   // Autocomplete Places / LATAM — escolher sugestão
   let picked = await pickAddressSuggestion(addr);
@@ -701,7 +706,7 @@ async function fillExpiry(el, card, panEl) {
   const mm = String(card.expMonth).padStart(2, "0");
   const yy = String(card.expYear).slice(-2);
   await typeChars(el, `${mm}${yy}`);
-  await sleep(80);
+  await tick();
   const digits = String(el.value || "").replace(/\D/g, "");
   if (
     digits === `${mm}${yy}` ||
@@ -802,7 +807,7 @@ async function selectDropdown(el, label) {
   // 1) Abrir lista
   realClick(trigger);
   if (trigger !== el) realClick(el);
-  await sleep(400);
+  await sleep(150);
 
   // 2) Se for input/combobox, digita para filtrar a lista
   const editable =
@@ -811,7 +816,7 @@ async function selectDropdown(el, label) {
     el.isContentEditable;
   if (editable) {
     await typeChars(el, wantRaw);
-    await sleep(350);
+    await sleep(120);
   }
 
   // 3) Acha a opção e clica de verdade
@@ -916,7 +921,7 @@ async function fillPanOnce(panEl, pan) {
 
   await clearInputHard(panEl);
   await typeChars(panEl, digits, { clear: false });
-  await sleep(120);
+  await sleep(60);
 
   let after = String(panEl.value || "").replace(/\D/g, "");
   // Se grudou em dobro, limpa e tenta 1x
@@ -1012,7 +1017,7 @@ async function fillInput(el, value) {
   if (!el || value == null || value === "") return false;
   const str = String(value);
   await typeChars(el, str);
-  await sleep(40);
+  await tick();
   if (String(el.value || "").replace(/\s+/g, " ").trim()) return true;
   return setNativeValue(el, str);
 }
@@ -1130,7 +1135,7 @@ async function fillBillingBirthDate(billRoot, raw) {
 
   // Digita só dígitos — máscara LATAM monta "dd / mm / aaaa"
   await typeChars(birthEl, parts.digits);
-  await sleep(150);
+  await sleep(60);
   if (birthFieldHasDate(birthEl)) return true;
 
   // Fallback: valor formatado
@@ -1172,7 +1177,7 @@ async function fillBillingBirthDate(billRoot, raw) {
     birthEl.dispatchEvent(
       new KeyboardEvent("keyup", { key: ch, bubbles: true })
     );
-    await sleep(50);
+    await tick();
   }
   birthEl.dispatchEvent(new Event("change", { bubbles: true }));
   birthEl.dispatchEvent(new Event("blur", { bubbles: true }));
@@ -1196,7 +1201,7 @@ async function fillBilling(card) {
   } catch {
     /* ignore */
   }
-  await sleep(200);
+  await tick();
 
   const { first, last } = splitHolder(card.holderName || "");
 
@@ -1293,15 +1298,15 @@ async function fillBilling(card) {
 
   // Estado / cidade / CEP primeiro
   await fillEstado();
-  await sleep(150);
+  await sleep(60);
   await fillCidade();
   await fillCep();
   await fillComplemento();
-  await sleep(250);
+  await sleep(80);
 
   // Endereço por último — só na seção de cobrança (nunca no PAN)
   await fillAddressField(addr, billRoot);
-  await sleep(350);
+  await sleep(150);
   const endCheck = findAddressInput(billRoot);
   if (
     addr &&
@@ -1389,7 +1394,6 @@ async function runFill() {
       );
     }
 
-    await sleep(500);
     const opened = await openAddCard();
     if (!opened) {
       console.info(
@@ -1398,9 +1402,9 @@ async function runFill() {
       return;
     }
 
-    await sleep(400);
+    await sleep(150);
     await fillCard(card);
-    await sleep(200);
+    await tick();
     await fillBilling(card);
 
     console.info(
