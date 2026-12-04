@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import { getSession } from "@/lib/auth";
 import MobileHomeShortcuts from "@/components/MobileHomeShortcuts";
 import InterExtratoModal from "@/app/dashboard/InterExtratoModal";
+import LfBotCard from "@/components/home/LfBotCard";
 
 type AgendaRow = {
   id: string;
@@ -194,6 +195,8 @@ export default function DashboardInicialClient() {
     <div className="relative isolate flex min-h-full flex-1 flex-col">
       <div className="relative z-10 space-y-5">
         <HomeHero data={data} />
+
+        <LfBotCard />
 
         <MobileHomeShortcuts />
 

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TradeMiles LATAM Fill",
-  "version": "0.2.68",
-  "description": "Preenche passageiros e pagamento LATAM (REDEMPTION) e a emissão do parceiro Voar Fácil com dados do TradeMiles.",
+  "version": "0.2.69",
+  "description": "Preenche passageiros e pagamento LATAM (REDEMPTION), a emissão do parceiro Voar Fácil e liga/desliga o bot LF Viagens pelo TradeMiles.",
   "permissions": [
     "storage",
     "activeTab",
@@ -14,7 +14,8 @@
     "https://emissao-externa.voarfacil.net/*",
     "https://www.trademiles.com.br/*",
     "https://trademiles.com.br/*",
-    "http://localhost:3000/*"
+    "http://localhost:3000/*",
+    "https://chatbot.lfviagens.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -75,6 +76,17 @@
         "content/flight-select.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.trademiles.com.br/*",
+        "https://trademiles.com.br/*",
+        "http://localhost:3000/*"
+      ],
+      "js": [
+        "content/trademiles-bridge.js"
+      ],
+      "run_at": "document_start"
     }
   ],
   "action": {

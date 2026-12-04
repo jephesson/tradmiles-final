@@ -1,5 +1,5 @@
 /** Versão publicada da extensão de emissão (LATAM). Ao subir um ZIP novo, atualize aqui. */
-export const EXTENSION_VERSION = "0.2.68";
+export const EXTENSION_VERSION = "0.2.69";
 export const EXTENSION_UPDATED_AT = "25/11/2026";
 export const EXTENSION_ZIP_HREF = `/downloads/trademiles-latam-extension.zip?v=${EXTENSION_VERSION}`;
 export const EXTENSION_SAFARI_ZIP_HREF = "/downloads/trademiles-latam-safari.zip?v=0.2.61";
