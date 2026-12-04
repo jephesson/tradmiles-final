@@ -55,6 +55,20 @@ body {
   animation: tm-badge-pop 1.8s ease-in-out infinite;
 }
 
+/* Sino da barra superior: balança rápido a cada 4 s enquanto houver alerta. */
+@keyframes tm-bell-ring {
+  0%, 12%, 100% { transform: rotate(0); }
+  2% { transform: rotate(14deg); }
+  5% { transform: rotate(-12deg); }
+  8% { transform: rotate(8deg); }
+  10% { transform: rotate(-4deg); }
+}
+
+.tm-bell-ring {
+  transform-origin: 50% 10%;
+  animation: tm-bell-ring 4s ease-in-out infinite;
+}
+
 /* Banner de meta batida: entra suave, brilho passa uma vez, confete cai uma vez. */
 @keyframes tm-win-in {
   from {
@@ -165,6 +179,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .tm-pending-glow,
   .tm-badge-pop,
+  .tm-bell-ring,
   .tm-win,
   .tm-win-sheen,
   .tm-win-halo,

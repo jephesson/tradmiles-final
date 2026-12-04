@@ -80,7 +80,7 @@ export default function LfBotCard() {
         </div>
 
         <div className="min-w-[12rem] flex-1">
-          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bot LF Viagens · grupos</div>
+          <div className="text-[13px] font-medium text-slate-500">Bot da LF Viagens</div>
           <div className="mt-0.5 text-lg font-bold text-slate-900">
             {state.kind === "loading" && "Verificando…"}
             {on && <span className="text-emerald-700">Ligado — respondendo nos grupos</span>}

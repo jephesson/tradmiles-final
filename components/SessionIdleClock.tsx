@@ -68,10 +68,10 @@ function AnalogClock({
   const circ = 2 * Math.PI * r;
   const dash = Math.max(0, Math.min(1, remainingRatio)) * circ;
   const ring =
-    tone === "danger" ? "#fb7185" : tone === "warn" ? "#fbbf24" : "#7dd3fc";
+    tone === "danger" ? "#e11d48" : tone === "warn" ? "#d97706" : "#0284c7";
 
   return (
-    <svg viewBox="0 0 40 40" className="h-10 w-10 shrink-0 drop-shadow-sm" aria-hidden>
+    <svg viewBox="0 0 40 40" className="h-9 w-9 shrink-0" aria-hidden>
       <defs>
         <linearGradient id={`tm-face-${uid}`} x1="8" y1="4" x2="34" y2="36" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#1e4a78" />
@@ -84,13 +84,13 @@ function AnalogClock({
         </radialGradient>
       </defs>
 
-      <circle cx="20" cy="20" r="19.2" fill="rgba(255,255,255,0.08)" />
+      <circle cx="20" cy="20" r="19.2" fill="rgba(12,35,64,0.04)" />
       <circle
         cx="20"
         cy="20"
         r={r}
         fill="none"
-        stroke="rgba(255,255,255,0.12)"
+        stroke="#e2e8f0"
         strokeWidth="2.1"
       />
       <circle
@@ -259,37 +259,26 @@ export default function SessionIdleClock() {
   const tone = danger ? "danger" : warn ? "warn" : "ok";
   const elapsedMs = startedAt ? Math.max(0, Date.now() - startedAt) : 0;
 
+  const sessionTxt = startedAt ? formatElapsed(elapsedMs) : "—";
+  const declaredTxt = declaredMin == null ? "—" : formatDeclaredMin(declaredMin);
+
   return (
     <div
-      className="flex shrink-0 items-center gap-2.5 rounded-2xl bg-white/10 px-2 py-1 ring-1 ring-white/15"
-      title="Sessão: tempo desde o login. Resta: até expirar (1h sem clique em janela ou link). Declarado: turnos de hoje na agenda."
+      className="flex shrink-0 items-center gap-2 rounded-xl px-1.5 py-1"
+      title={`Sessão aberta há ${sessionTxt} · declarado hoje na agenda: ${declaredTxt}.\nA sessão encerra após 1h sem clique — faltam ${formatRemaining(remainingMs)}.`}
     >
-      <AnalogClock
-        now={now}
-        remainingRatio={remainingMs / SESSION_IDLE_MS}
-        tone={tone}
-      />
-      <div className="hidden min-w-[7.2rem] leading-tight sm:block">
-        <div className="text-[13px] font-semibold tabular-nums tracking-wide text-white">
+      <AnalogClock now={now} remainingRatio={remainingMs / SESSION_IDLE_MS} tone={tone} />
+      <div className="hidden leading-tight xl:block">
+        <div className="text-[14px] font-semibold tabular-nums text-[#0c2340]">
           {pad(hour)}:{pad(minute)}
         </div>
-        <div className="text-[10px] font-medium tabular-nums text-sky-100/90">
-          sessão {startedAt ? formatElapsed(elapsedMs) : "—"}
-          <span
-            className={
-              danger
-                ? "text-rose-300"
-                : warn
-                  ? "text-amber-300"
-                  : "text-sky-200/80"
-            }
-          >
-            {" "}
-            · resta {formatRemaining(remainingMs)}
-          </span>
-        </div>
-        <div className="text-[10px] font-medium tabular-nums text-white/70">
-          declarado {declaredMin == null ? "—" : formatDeclaredMin(declaredMin)}
+        <div
+          className={
+            "text-[11px] font-medium tabular-nums " +
+            (danger ? "text-rose-600" : warn ? "text-amber-600" : "text-slate-500")
+          }
+        >
+          resta {formatRemaining(remainingMs)}
         </div>
       </div>
     </div>

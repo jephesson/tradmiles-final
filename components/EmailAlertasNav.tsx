@@ -823,27 +823,26 @@ export default function EmailAlertasNav() {
               : "Configure um filtro de alerta na caixa de e-mail"
         }
         className={cn(
-          "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold transition-all",
+          "relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
           hasAlerts
-            ? cn(
-                "bg-amber-500 text-white shadow-md shadow-amber-600/25 ring-2 ring-amber-300/60",
-                "tm-pending-glow"
-              )
-            : "bg-amber-400/20 text-amber-100 ring-1 ring-amber-300/25 hover:bg-amber-400/30"
+            ? "bg-amber-50 text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100"
+            : open
+              ? "bg-slate-100 text-[#0c2340]"
+              : "text-slate-600 hover:bg-slate-100 hover:text-[#0c2340]"
         )}
       >
-        <BellRing className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="whitespace-nowrap">Alertas</span>
-        <span
-          className={cn(
-            "inline-flex min-w-[1.35rem] items-center justify-center rounded-md px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none",
-            hasAlerts
-              ? "tm-badge-pop bg-white text-amber-800 shadow-sm"
-              : "bg-amber-300/20 text-amber-100"
-          )}
-        >
-          {loading && count === 0 ? "…" : count}
-        </span>
+        <BellRing className={cn("h-[18px] w-[18px] shrink-0", hasAlerts && "tm-bell-ring")} aria-hidden />
+        <span className="hidden whitespace-nowrap 2xl:inline">Alertas</span>
+        {hasAlerts || loading ? (
+          <span
+            className={cn(
+              "inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none",
+              hasAlerts ? "tm-badge-pop bg-amber-500 text-white" : "bg-slate-100 text-slate-500"
+            )}
+          >
+            {loading && count === 0 ? "…" : count}
+          </span>
+        ) : null}
       </button>
 
       {panel}

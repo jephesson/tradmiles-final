@@ -37,36 +37,34 @@ export default function LfBotNavPill() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        title="Bot LF Viagens"
+        title={`Bot LF Viagens: ${label}`}
         className={cn(
-          "inline-flex h-9 items-center gap-2 rounded-full px-3 text-[12.5px] font-semibold ring-1 transition-colors",
-          tone === "on" && "bg-emerald-400/15 text-emerald-100 ring-emerald-300/30 hover:bg-emerald-400/25",
-          tone === "off" && "bg-rose-500/20 text-rose-100 ring-rose-300/40 hover:bg-rose-500/30",
-          tone === "warn" && "bg-amber-400/15 text-amber-100 ring-amber-300/30 hover:bg-amber-400/25",
-          tone === "loading" && "bg-white/5 text-white/70 ring-white/10"
+          "relative inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500",
+          open ? "bg-slate-100 text-[#0c2340]" : "text-slate-600 hover:bg-slate-100 hover:text-[#0c2340]",
+          tone === "off" && !open && "bg-rose-50 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100 hover:text-rose-800",
+          tone === "warn" && !open && "bg-amber-50 text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"
         )}
       >
-        <span className="relative flex h-2.5 w-2.5">
-          {tone === "on" ? <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" /> : null}
+        <Bot className="h-[18px] w-[18px] shrink-0" aria-hidden />
+        <span className="hidden whitespace-nowrap xl:inline">Bot</span>
+        <span className="relative flex h-2 w-2">
+          {tone === "on" ? <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60 motion-reduce:hidden" /> : null}
           <span
             className={cn(
-              "relative inline-flex h-2.5 w-2.5 rounded-full",
-              tone === "on" && "bg-emerald-400",
-              tone === "off" && "bg-rose-400",
-              tone === "warn" && "bg-amber-400",
-              tone === "loading" && "bg-white/40"
+              "relative inline-flex h-2 w-2 rounded-full",
+              tone === "on" && "bg-emerald-500",
+              tone === "off" && "bg-rose-500",
+              tone === "warn" && "bg-amber-500",
+              tone === "loading" && "bg-slate-300"
             )}
           />
         </span>
-        <Bot className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden />
-        <span className="whitespace-nowrap">
-          Bot <span className="hidden 2xl:inline">· {label}</span>
-        </span>
+        <span className="sr-only">{label}</span>
       </button>
 
       {open ? (
-        <div className="absolute right-0 top-11 z-[60] w-72 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Bot LF Viagens · grupos</div>
+        <div className="absolute right-0 top-12 z-[60] w-72 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
+          <div className="text-[12px] font-medium text-slate-500">Bot da LF Viagens</div>
           {s ? (
             <>
               <div className="mt-2 flex items-center justify-between gap-3">
