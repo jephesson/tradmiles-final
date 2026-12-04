@@ -99,7 +99,7 @@ function maskPixKey(key: string) {
   return `•••${k.slice(-4)}`;
 }
 
-export function buildCedenteCommissionReceiptText(row: CedenteCommissionReceipt, receiptUrl?: string | null) {
+export function buildCedenteCommissionReceiptText(row: CedenteCommissionReceipt) {
   const pixKey = row.pix?.pixKey || row.cedente.chavePix;
   const pixTipo = row.pix?.pixTipo || row.cedente.pixTipo;
   const first = row.cedente.nomeCompleto.split(" ")[0] || row.cedente.nomeCompleto;
@@ -120,9 +120,6 @@ export function buildCedenteCommissionReceiptText(row: CedenteCommissionReceipt,
     "",
     paid ? "*Pagamento aprovado.*" : "*O pagamento será aprovado em até 2h.*",
     "",
-    receiptUrl ? "Comprovante em imagem:" : null,
-    receiptUrl || null,
-    receiptUrl ? "" : null,
     "Qualquer dúvida, estamos à disposição.",
   ]
     .filter((line): line is string => line !== null)
@@ -130,10 +127,24 @@ export function buildCedenteCommissionReceiptText(row: CedenteCommissionReceipt,
     .join("\n");
 }
 
+/** Mensagem curta: avisa do PIX e pede para abrir o link do comprovante. */
+export function buildCedenteCommissionLinkText(row: CedenteCommissionReceipt, receiptUrl: string) {
+  const first = row.cedente.nomeCompleto.split(" ")[0] || row.cedente.nomeCompleto;
+  return [
+    `Olá, ${first}! Enviamos o PIX de ${fmtMoney(row.amountCents)}.`,
+    "",
+    "Clique no link para ver o comprovante:",
+    receiptUrl,
+  ].join("\n");
+}
+
 export function buildCedenteCommissionWhatsApp(row: CedenteCommissionReceipt, origin?: string | null) {
   const e164 = normalizeBRPhoneToE164(row.cedente.telefone);
   const receiptUrl = origin && row.status !== "CANCELED" ? receiptPublicUrl(origin, row.id) : null;
-  const message = buildCedenteCommissionReceiptText(row, receiptUrl);
+  // Com o link, a mensagem é só o aviso: os detalhes estão na imagem do comprovante.
+  const message = receiptUrl
+    ? buildCedenteCommissionLinkText(row, receiptUrl)
+    : buildCedenteCommissionReceiptText(row);
   return {
     e164,
     message,
