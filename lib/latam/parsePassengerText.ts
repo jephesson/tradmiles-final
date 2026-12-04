@@ -606,8 +606,56 @@ function parseDateFromText(s: string, { allowCompact = false } = {}): string | n
 }
 
 /** Normaliza texto de Zap: espaços estranhos, rótulos colados, datas sujas. */
+/** Títulos de seção da ordem de emissão do Telegram (EMISSOR / EMITIR / VOOS / PASSAGEIROS / BUSCAR). */
+const SECTION_HEADER_RE =
+  /^[^\p{L}\n]*(emissor|emitir|voos?|trechos?|buscar|observa(?:ç|c)(?:õ|o)es|pagamento|valores?|tx\s+de\s+embarque)\b[^\n]*$/imu;
+const PAX_HEADER_RE = /^[^\p{L}\n]*passageir(?:o|a)s?\s*:?\s*$/imu;
+
+/**
+ * Ordem de emissão completa colada (com voos, links, emissor): fica só a seção PASSAGEIROS.
+ * Sem isso, "✈️ VOOS:" e "Chegada: 06/02/2027 16:40" viravam passageiros com a data do voo.
+ */
+function onlyPassengerSection(t: string): string {
+  const head = PAX_HEADER_RE.exec(t);
+  if (!head) return t;
+  const hasOtherSections = SECTION_HEADER_RE.test(t.slice(0, head.index)) || SECTION_HEADER_RE.test(t.slice(head.index + head[0].length));
+  if (!hasOtherSections) return t;
+  const rest = t.slice(head.index + head[0].length);
+  const lines = rest.split("\n");
+  const out: string[] = [];
+  for (const ln of lines) {
+    const trimmed = ln.trim();
+    if (/^[-–—_=]{4,}$/.test(trimmed)) break;
+    if (/^[^\p{L}\n]*(emissor|emitir|voos?|trechos?|buscar)\b/iu.test(trimmed)) break;
+    out.push(ln);
+  }
+  return out.join("\n");
+}
+
+/** Linhas de voo/links nunca são dados de passageiro (horário, trecho, URL). */
+function stripFlightLines(t: string): string {
+  return t
+    .split("\n")
+    .filter((ln) => {
+      const s = ln.trim();
+      if (!s) return true;
+      if (/https?:\/\//i.test(s)) return false;
+      if (/\b[A-Z]{3}\s*(?:→|->|➔|➜|=>|>)\s*[A-Z]{3}\b/.test(s)) return false;
+      if (/^[^\p{L}]*voos?\s*:?\s*$/iu.test(s)) return false;
+      if (
+        /^[^\p{L}]*(sa[ií]da|chegada|partida|embarque|desembarque|ida|volta|retorno)\b\s*:?\s*\d{1,2}\/\d{1,2}\/\d{2,4}\s+\d{1,2}[:h]\d{2}/iu.test(s)
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .join("\n");
+}
+
 function preprocessPassengerText(raw: string): string {
   let t = String(raw || "").replace(/\r/g, "");
+  t = onlyPassengerSection(t);
+  t = stripFlightLines(t);
 
   // Espaços unicode (NBSP, estreitos, word joiner do WhatsApp, etc.) → espaço normal
   t = t.replace(
