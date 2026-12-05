@@ -80,7 +80,10 @@ async function postMessage(payload: Record<string, unknown>): Promise<SendResult
     const json = (await res.json().catch(() => null)) as GraphJson;
     if (!res.ok || json?.error) {
       const e = json?.error;
-      return { ok: false, error: friendlyError(e?.code, e?.error_data?.details || e?.message || `Erro ${res.status}`) };
+      const raw = e?.error_data?.details || e?.message || `Erro ${res.status}`;
+      const friendly = friendlyError(e?.code, raw);
+      // Guarda também o código e o texto originais da Meta, para diagnosticar sem adivinhar.
+      return { ok: false, error: friendly.includes(raw) ? friendly : `${friendly} [Meta ${e?.code ?? res.status}: ${raw}]` };
     }
     return { ok: true, wamid: json?.messages?.[0]?.id || null };
   } catch (e) {
