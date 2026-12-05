@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
+import WhatsAppIcon from "@/components/icons/WhatsAppIcon";
 import WhatsAppInboxClient, { COMPANY_NAME, CompanyAvatar } from "@/app/dashboard/whatsapp/WhatsAppInboxClient";
 
 /**
@@ -55,9 +56,18 @@ export default function WhatsAppNavButton() {
           n ? "bg-emerald-50 ring-emerald-300 hover:bg-emerald-100" : "bg-white ring-slate-200 hover:bg-slate-50"
         )}
       >
-        <CompanyAvatar className="h-8 w-8" />
+        <span className="relative shrink-0">
+          <CompanyAvatar className="h-8 w-8" />
+          {/* Símbolo do WhatsApp no canto da foto da empresa */}
+          <span className="absolute -bottom-0.5 -right-1 grid h-[18px] w-[18px] place-items-center rounded-full bg-[#25D366] text-white ring-2 ring-white">
+            <WhatsAppIcon className="h-[11px] w-[11px]" />
+          </span>
+        </span>
         <span className="hidden leading-tight 2xl:block">
-          <span className="block text-[12.5px] font-bold text-[#0c2340]">WhatsApp</span>
+          <span className="flex items-center gap-1 text-[12.5px] font-bold text-[#0c2340]">
+            <WhatsAppIcon className="h-3 w-3 text-[#25D366]" />
+            WhatsApp
+          </span>
           <span className="block text-[11px] text-slate-500">{COMPANY_NAME}</span>
         </span>
         {n ? (

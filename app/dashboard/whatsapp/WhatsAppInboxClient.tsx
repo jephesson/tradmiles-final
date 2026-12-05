@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, FileText, Loader2, MessageCircle, Search, Send, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, FileText, Loader2, Search, Send, TriangleAlert, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import WhatsAppIcon from "@/components/icons/WhatsAppIcon";
 
 type ChatRow = {
   id: string;
@@ -52,7 +53,7 @@ export function CompanyAvatar({ className }: { className?: string }) {
   return (
     <span className={cn("grid shrink-0 place-items-center overflow-hidden rounded-full bg-white ring-1 ring-slate-200", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/vias-aereas-mark.png" alt="" className="h-full w-full scale-[1.15] object-contain" />
+      <img src="/vias-aereas-mark.png" alt="" className="h-full w-full origin-[50%_40%] scale-[1.5] object-contain" />
     </span>
   );
 }
@@ -283,9 +284,17 @@ export default function WhatsAppInboxClient({ onClose }: { onClose?: () => void 
       aria-label={`WhatsApp ${COMPANY_NAME}`}
     >
       <div className="flex shrink-0 items-center gap-3 bg-[#0c2340] px-4 py-2.5 text-white">
-        <CompanyAvatar className="h-11 w-11" />
+        <span className="relative shrink-0">
+          <CompanyAvatar className="h-11 w-11" />
+          <span className="absolute -bottom-0.5 -right-1 grid h-5 w-5 place-items-center rounded-full bg-[#25D366] text-white ring-2 ring-[#0c2340]">
+            <WhatsAppIcon className="h-3 w-3" />
+          </span>
+        </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-bold">WhatsApp {COMPANY_NAME}</div>
+          <div className="flex items-center gap-1.5 truncate text-[15px] font-bold">
+            <WhatsAppIcon className="h-4 w-4 shrink-0 text-[#25D366]" />
+            WhatsApp {COMPANY_NAME}
+          </div>
           <div className="truncate text-[12.5px] text-slate-300">
             {COMPANY_WA_DISPLAY} · número oficial da empresa · toda a equipe vê e responde
           </div>
@@ -389,7 +398,7 @@ export default function WhatsAppInboxClient({ onClose }: { onClose?: () => void 
           {!activeId ? (
             <div className="grid flex-1 place-items-center p-8 text-center text-slate-500">
               <div>
-                <MessageCircle className="mx-auto h-10 w-10 text-slate-300" aria-hidden />
+                <WhatsAppIcon className="mx-auto h-12 w-12 text-[#25D366]/40" />
                 <p className="mt-3 text-sm">Escolha uma conversa para ler e responder.</p>
               </div>
             </div>
