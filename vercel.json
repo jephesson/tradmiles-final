@@ -1,5 +1,8 @@
 {
   "buildCommand": "npm run build",
+  "regions": [
+    "gru1"
+  ],
   "crons": [
     {
       "path": "/api/cron/clubes",
