@@ -1,5 +1,5 @@
 -- CreateTable
-CREATE TABLE "WhatsAppChat" (
+CREATE TABLE IF NOT EXISTS "WhatsAppChat" (
     "id" TEXT NOT NULL,
     "waId" TEXT NOT NULL,
     "replyTo" TEXT NOT NULL,
@@ -16,7 +16,7 @@ CREATE TABLE "WhatsAppChat" (
 );
 
 -- CreateTable
-CREATE TABLE "WhatsAppMessage" (
+CREATE TABLE IF NOT EXISTS "WhatsAppMessage" (
     "id" TEXT NOT NULL,
     "chatId" TEXT,
     "direction" TEXT NOT NULL DEFAULT 'OUT',
@@ -39,25 +39,30 @@ CREATE TABLE "WhatsAppMessage" (
 );
 
 -- CreateIndex
-CREATE UNIQUE INDEX "WhatsAppChat_waId_key" ON "WhatsAppChat"("waId");
+CREATE UNIQUE INDEX IF NOT EXISTS "WhatsAppChat_waId_key" ON "WhatsAppChat"("waId");
 
 -- CreateIndex
-CREATE INDEX "WhatsAppChat_lastMessageAt_idx" ON "WhatsAppChat"("lastMessageAt");
+CREATE INDEX IF NOT EXISTS "WhatsAppChat_lastMessageAt_idx" ON "WhatsAppChat"("lastMessageAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "WhatsAppMessage_wamid_key" ON "WhatsAppMessage"("wamid");
+CREATE UNIQUE INDEX IF NOT EXISTS "WhatsAppMessage_wamid_key" ON "WhatsAppMessage"("wamid");
 
 -- CreateIndex
-CREATE INDEX "WhatsAppMessage_chatId_createdAt_idx" ON "WhatsAppMessage"("chatId", "createdAt");
+CREATE INDEX IF NOT EXISTS "WhatsAppMessage_chatId_createdAt_idx" ON "WhatsAppMessage"("chatId", "createdAt");
 
 -- CreateIndex
-CREATE INDEX "WhatsAppMessage_refType_refId_idx" ON "WhatsAppMessage"("refType", "refId");
+CREATE INDEX IF NOT EXISTS "WhatsAppMessage_refType_refId_idx" ON "WhatsAppMessage"("refType", "refId");
 
 -- CreateIndex
-CREATE INDEX "WhatsAppMessage_createdAt_idx" ON "WhatsAppMessage"("createdAt");
+CREATE INDEX IF NOT EXISTS "WhatsAppMessage_createdAt_idx" ON "WhatsAppMessage"("createdAt");
 
--- AddForeignKey
-ALTER TABLE "WhatsAppChat" ADD CONSTRAINT "WhatsAppChat_cedenteId_fkey" FOREIGN KEY ("cedenteId") REFERENCES "Cedente"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "WhatsAppMessage" ADD CONSTRAINT "WhatsAppMessage_chatId_fkey" FOREIGN KEY ("chatId") REFERENCES "WhatsAppChat"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- AddForeignKey (a tabela de cedentes se chama "cedentes"; idempotente porque a 1ª tentativa parou aqui)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'WhatsAppChat_cedenteId_fkey') THEN
+    ALTER TABLE "WhatsAppChat" ADD CONSTRAINT "WhatsAppChat_cedenteId_fkey" FOREIGN KEY ("cedenteId") REFERENCES "cedentes"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'WhatsAppMessage_chatId_fkey') THEN
+    ALTER TABLE "WhatsAppMessage" ADD CONSTRAINT "WhatsAppMessage_chatId_fkey" FOREIGN KEY ("chatId") REFERENCES "WhatsAppChat"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+END $$;
