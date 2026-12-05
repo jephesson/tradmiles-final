@@ -137,6 +137,26 @@ function clampInt(v: unknown, min: number, max: number) {
 export default function CedenteCommissionsClient() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const [okMsg, setOkMsg] = useState("");
+  /** WhatsApp oficial (Meta) configurado: o comprovante vai direto, sem abrir o WhatsApp. */
+  const [waApi, setWaApi] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/whatsapp/status", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => alive && setWaApi(Boolean(j?.enabled)))
+      .catch(() => null);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!okMsg) return;
+    const t = window.setTimeout(() => setOkMsg(""), 6000);
+    return () => window.clearTimeout(t);
+  }, [okMsg]);
 
   const [status, setStatus] = useState<Status>("PENDING");
   const [from, setFrom] = useState("");
@@ -377,6 +397,19 @@ export default function CedenteCommissionsClient() {
       throw new Error(meta?.error || "Não deu para gerar o comprovante.");
     }
 
+    // WhatsApp oficial: manda direto do número da empresa.
+    if (meta.apiEnabled && meta.hasWhatsapp) {
+      const sent = await fetch(`/api/cedente-commissions/${id}/whatsapp`, { method: "POST", credentials: "include" })
+        .then((r) => r.json())
+        .catch(() => ({ ok: false, error: "Falha de rede." }));
+      if (sent?.ok) {
+        waWin?.close();
+        setOkMsg("Comprovante enviado pelo WhatsApp da empresa.");
+        return;
+      }
+      setErr(`O WhatsApp oficial não enviou (${sent?.error || "erro"}). Abrindo o WhatsApp para enviar à mão.`);
+    }
+
     const message = String(meta.message || "");
     if (message) {
       try {
@@ -412,7 +445,8 @@ export default function CedenteCommissionsClient() {
       setPixModal(null);
       await load();
       if (via === "inter") {
-        const waWin = window.open("about:blank", "_blank");
+        // Com o WhatsApp oficial não precisa abrir aba nenhuma.
+        const waWin = waApi ? null : window.open("about:blank", "_blank");
         try {
           await deliverReceiptWhatsApp(id, waWin);
         } catch (e: unknown) {
@@ -646,6 +680,9 @@ export default function CedenteCommissionsClient() {
         </div>
       </div>
 
+      {okMsg ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{okMsg}</div>
+      ) : null}
       {err ? (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{err}</div>
       ) : null}
@@ -946,7 +983,7 @@ export default function CedenteCommissionsClient() {
                         className="h-8 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
                         onClick={() => void deliverReceiptWhatsApp(it.id).catch((e) => setErr(e instanceof Error ? e.message : "Falha no comprovante."))}
                         disabled={loading || it.status === "CANCELED"}
-                        title="Abrir comprovante escrito no WhatsApp do cedente"
+                        title={waApi ? "Enviar o comprovante pelo WhatsApp da empresa" : "Abrir o comprovante no WhatsApp do cedente"}
                       >
                         Comprovante
                       </button>
@@ -1094,7 +1131,7 @@ export default function CedenteCommissionsClient() {
       </div>
 
       {bulkRows ? (
-        <BulkPixModal rows={bulkRows} onClose={() => setBulkRows(null)} onDone={() => void load()} />
+        <BulkPixModal rows={bulkRows} waApi={waApi} onClose={() => setBulkRows(null)} onDone={() => void load()} />
       ) : null}
 
       {pixModal ? (

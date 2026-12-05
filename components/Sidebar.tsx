@@ -1332,6 +1332,7 @@ export default function Sidebar() {
           <NavLink href="/dashboard/automacao">Automação</NavLink>
 
           <NavLink href="/dashboard/extensao-latam">Extensão LATAM</NavLink>
+          <NavLink href="/dashboard/whatsapp">WhatsApp da empresa</NavLink>
           <NavLink href="/dashboard/telegram">Telegram</NavLink>
 
           <NavLink href="/dashboard/anotacoes">Anotações</NavLink>

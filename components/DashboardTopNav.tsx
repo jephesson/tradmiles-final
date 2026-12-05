@@ -24,6 +24,7 @@ import { getSession, type Session } from "@/lib/auth";
 import SessionIdleClock from "@/components/SessionIdleClock";
 import { useDashboardNav } from "@/components/DashboardNavContext";
 import LfBotNavPill from "@/components/home/LfBotNavPill";
+import WhatsAppNavButton from "@/components/WhatsAppNavButton";
 
 const NAVY = "#0c2340";
 
@@ -227,6 +228,7 @@ export default function DashboardTopNav() {
 
             <div className="ml-auto hidden items-center gap-1 lg:flex">
               <EmailAlertasNav />
+              <WhatsAppNavButton />
               <LfBotNavPill />
             </div>
 

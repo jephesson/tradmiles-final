@@ -4,6 +4,7 @@ import {
   buildCedenteCommissionWhatsApp,
   loadCedenteCommissionReceipt,
 } from "@/lib/pix/cedenteCommissionReceipt";
+import { whatsappApiEnabled } from "@/lib/whatsapp/cloud";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,5 +27,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     message: wa.message,
     whatsappUrl: wa.whatsappUrl,
     hasWhatsapp: Boolean(wa.e164),
+    apiEnabled: whatsappApiEnabled(),
   });
 }

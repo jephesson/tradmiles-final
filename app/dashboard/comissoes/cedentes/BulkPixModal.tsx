@@ -42,10 +42,13 @@ export default function BulkPixModal({
   rows,
   onClose,
   onDone,
+  waApi = false,
 }: {
   rows: BulkPixRow[];
   onClose: () => void;
   onDone: () => void;
+  /** WhatsApp oficial configurado: os comprovantes saem todos de uma vez, sem abrir o WhatsApp. */
+  waApi?: boolean;
 }) {
   const [checks, setChecks] = useState<Record<string, Check>>({});
   const [selected, setSelected] = useState<Record<string, boolean>>({});
@@ -111,6 +114,24 @@ export default function BulkPixModal({
 
   const paidRows = rows.filter((r) => results[r.id]?.state === "paid");
   const nextReceipt = paidRows[receiptIdx] || null;
+
+  /** WhatsApp oficial: manda o comprovante de todos os pagos, um atrás do outro. */
+  async function sendAllReceiptsByApi() {
+    const pending = paidRows.filter((r) => !receiptSent[r.id] || (receiptSent[r.id] !== "api" && receiptSent[r.id] !== "sent"));
+    if (!pending.length) return;
+    setReceiptBusy(true);
+    for (const r of pending) {
+      const res = await fetch(`/api/cedente-commissions/${r.id}/whatsapp`, { method: "POST", credentials: "include" })
+        .then((x) => x.json())
+        .catch(() => ({ ok: false, error: "Falha de rede." }));
+      setReceiptSent((m) => ({
+        ...m,
+        [r.id]: res?.ok ? "api" : res?.noPhone ? "sem WhatsApp cadastrado" : `WhatsApp não enviou: ${res?.error || "erro"}`,
+      }));
+    }
+    setReceiptIdx(paidRows.length);
+    setReceiptBusy(false);
+  }
 
   async function sendNextReceipt() {
     const r = nextReceipt;
@@ -304,7 +325,9 @@ export default function BulkPixModal({
                         ) : res.state === "paid" ? (
                           <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                             <CheckCircle2 className="h-3.5 w-3.5" /> PIX enviado
-                            {receiptSent[r.id] === "sent" ? (
+                            {receiptSent[r.id] === "api" ? (
+                              <span className="font-medium text-emerald-700"> · comprovante enviado pelo WhatsApp</span>
+                            ) : receiptSent[r.id] === "sent" ? (
                               <span className="font-medium text-slate-500"> · comprovante aberto no WhatsApp</span>
                             ) : receiptSent[r.id] === "copied" ? (
                               <span className="font-medium text-amber-700"> · sem WhatsApp, comprovante copiado</span>
@@ -356,9 +379,13 @@ export default function BulkPixModal({
               ? `${failedRows.length} não foram pagos — nenhum PIX saiu para eles. Tente de novo em alguns minutos.`
               : finished
               ? paidRows.length
-                ? nextReceipt
-                  ? "Clique para abrir o WhatsApp de cada cedente com o comprovante; envie lá e volte para o próximo."
-                  : "Comprovantes abertos para todos os pagos."
+                ? waApi
+                  ? receiptIdx >= paidRows.length
+                    ? "Comprovantes enviados pelo WhatsApp da empresa. Veja na lista se algum falhou."
+                    : "Os comprovantes saem pelo WhatsApp da empresa, todos de uma vez."
+                  : nextReceipt
+                    ? "Clique para abrir o WhatsApp de cada cedente com o comprovante; envie lá e volte para o próximo."
+                    : "Comprovantes abertos para todos os pagos."
                 : "Pronto. Os que pedem aprovação no Inter mandam comprovante pela linha depois de aprovar."
               : "Só vem marcado o que está ok. Quem está em amarelo, confira antes de marcar."}
           </p>
@@ -380,7 +407,18 @@ export default function BulkPixModal({
                 Tentar de novo ({failedRows.length})
               </button>
             ) : null}
-            {finished && nextReceipt ? (
+            {finished && waApi && paidRows.length && receiptIdx < paidRows.length ? (
+              <button
+                type="button"
+                onClick={() => void sendAllReceiptsByApi()}
+                disabled={receiptBusy}
+                className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+              >
+                {receiptBusy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : null}
+                Enviar comprovantes pelo WhatsApp ({paidRows.length})
+              </button>
+            ) : null}
+            {finished && !waApi && nextReceipt ? (
               <button
                 type="button"
                 onClick={() => void sendNextReceipt()}

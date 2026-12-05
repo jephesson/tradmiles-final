@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { buildWhatsAppLink, normalizeBRPhoneToE164 } from "@/lib/whatsapp";
-import { receiptPublicUrl } from "@/lib/pix/receiptLink";
+import { receiptPublicUrl, receiptToken } from "@/lib/pix/receiptLink";
+import { COMPROVANTE_TEMPLATE, sendWhatsAppTemplate } from "@/lib/whatsapp/cloud";
+import { recordOutbound } from "@/lib/whatsapp/inbox";
 
 export type CedenteCommissionReceipt = {
   id: string;
@@ -150,4 +152,44 @@ export function buildCedenteCommissionWhatsApp(row: CedenteCommissionReceipt, or
     message,
     whatsappUrl: e164 ? buildWhatsAppLink(e164, message) : null,
   };
+}
+
+/**
+ * Envia o comprovante pela API oficial do WhatsApp (modelo aprovado na Meta):
+ * cabeçalho = imagem do comprovante, corpo = {{1}} primeiro nome e {{2}} valor,
+ * botão "Ver comprovante" = link assinado. Registra o envio em WhatsAppMessage.
+ */
+export async function sendCedenteCommissionReceiptByApi(
+  row: CedenteCommissionReceipt,
+  origin: string,
+  sentByLogin: string | null
+): Promise<{ ok: true } | { ok: false; error: string; noPhone?: boolean }> {
+  if (row.status === "CANCELED") return { ok: false, error: "Comissão cancelada não tem comprovante." };
+  const e164 = normalizeBRPhoneToE164(row.cedente.telefone);
+  if (!e164) return { ok: false, noPhone: true, error: "Cedente sem WhatsApp cadastrado." };
+
+  const token = receiptToken(row.id);
+  const pageUrl = receiptPublicUrl(origin, row.id);
+  const template = COMPROVANTE_TEMPLATE();
+  const first = row.cedente.nomeCompleto.split(" ")[0] || row.cedente.nomeCompleto;
+  const r = await sendWhatsAppTemplate({
+    to: e164,
+    template,
+    headerImageUrl: `${pageUrl}/imagem`,
+    bodyParams: [first, fmtMoney(row.amountCents)],
+    urlButtonParam: token,
+  });
+  await recordOutbound({
+    to: e164,
+    type: "template",
+    body: `Comprovante do PIX de ${fmtMoney(row.amountCents)} — ${pageUrl}`,
+    template,
+    refType: "cedente_commission",
+    refId: row.id,
+    wamid: r.ok ? r.wamid : null,
+    ok: r.ok,
+    error: r.ok ? null : r.error,
+    sentByLogin,
+  });
+  return r.ok ? { ok: true } : { ok: false, error: r.error };
 }

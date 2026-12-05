@@ -136,43 +136,63 @@ model User {
   role         String
   passwordHash String
 
-  /** PIX para receber comissão via Banco Inter. */
+  /**
+   * PIX para receber comissão via Banco Inter.
+   */
   pixTipo  PixTipo?
   chavePix String?
 
-  /** Cartão que abre por padrão para pagar a taxa de embarque (pode ser o da empresa). */
+  /**
+   * Cartão que abre por padrão para pagar a taxa de embarque (pode ser o da empresa).
+   */
   defaultFeeCardId String?
 
-  /** Emissor: sócio a quem ele responde; as vendas dele contam no bônus desse sócio. */
+  /**
+   * Emissor: sócio a quem ele responde; as vendas dele contam no bônus desse sócio.
+   */
   linkedSocioId String?
 
-  /** Cadastro do emissor pelo link de convite. */
+  /**
+   * Cadastro do emissor pelo link de convite.
+   */
   birthDate          DateTime?
   bankName           String?
   meiCnpj            String?
   contractVersion    String?
   contractAcceptedAt DateTime?
 
-  /** Telas liberadas para role socio. Ex.: ["dividas-cartoes"] */
+  /**
+   * Telas liberadas para role socio. Ex.: ["dividas-cartoes"]
+   */
   allowedPages String[] @default([])
 
-  /** Admin habilita a senha; o sócio só entra depois disso. */
+  /**
+   * Admin habilita a senha; o sócio só entra depois disso.
+   */
   passwordEnabled Boolean @default(true)
 
-  /** Google Authenticator (TOTP) para admin e staff. */
+  /**
+   * Google Authenticator (TOTP) para admin e staff.
+   */
   totpSecretEnc String?
   totpEnabled   Boolean @default(false)
 
-  /** Suspensão temporária de login — não afeta cedentes, comissões etc. */
+  /**
+   * Suspensão temporária de login — não afeta cedentes, comissões etc.
+   */
   isActive Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  /** Último ping de presença no dashboard (ex.: página inicial). */
+  /**
+   * Último ping de presença no dashboard (ex.: página inicial).
+   */
   lastPresenceAt DateTime?
 
-  /** WhatsApp na página pública de parceiros (E.164 sem +). */
+  /**
+   * WhatsApp na página pública de parceiros (E.164 sem +).
+   */
   whatsapp String?
 
   workSessions              WorkSession[]              @relation("WorkSessionUser")
@@ -181,7 +201,7 @@ model User {
   attendanceAwardsPaid      AttendanceAward[]          @relation("AttendanceAwardPaidBy")
 
   // Cedentes em que o usuário é o "responsável" (owner)
-  cedentesOwned Cedente[] @relation("CedenteOwner")
+  cedentesOwned              Cedente[]        @relation("CedenteOwner")
   filaAssinaturasAdicionadas FilaAssinatura[] @relation("FilaAssinaturaAddedBy")
 
   // Cedentes que ele revisou (aprovou/reprovou)
@@ -208,13 +228,13 @@ model User {
   comprasFinalizadas Purchase[] @relation("PurchaseFinalizedBy")
 
   // Comissões de cedente (geradas / pagas)
-  cedenteCommissionsGenerated   CedenteCommission[]   @relation("CedenteCommissionGeneratedBy")
-  cedenteCommissionsPaid        CedenteCommission[]   @relation("CedenteCommissionPaidBy")
-  cedenteCommissionsSplitTo     CedenteCommission[]   @relation("CedenteCommissionSplitEmployee")
-  cedenteCommissionsSplitBy     CedenteCommission[]   @relation("CedenteCommissionSplitBy")
-  cedenteCommissionsEmployeePaid CedenteCommission[]  @relation("CedenteCommissionEmployeeSharePaidBy")
-  affiliateCommissionsGenerated AffiliateCommission[] @relation("AffiliateCommissionGeneratedBy")
-  affiliateCommissionsPaid      AffiliateCommission[] @relation("AffiliateCommissionPaidBy")
+  cedenteCommissionsGenerated    CedenteCommission[]   @relation("CedenteCommissionGeneratedBy")
+  cedenteCommissionsPaid         CedenteCommission[]   @relation("CedenteCommissionPaidBy")
+  cedenteCommissionsSplitTo      CedenteCommission[]   @relation("CedenteCommissionSplitEmployee")
+  cedenteCommissionsSplitBy      CedenteCommission[]   @relation("CedenteCommissionSplitBy")
+  cedenteCommissionsEmployeePaid CedenteCommission[]   @relation("CedenteCommissionEmployeeSharePaidBy")
+  affiliateCommissionsGenerated  AffiliateCommission[] @relation("AffiliateCommissionGeneratedBy")
+  affiliateCommissionsPaid       AffiliateCommission[] @relation("AffiliateCommissionPaidBy")
 
   // Clientes criados por este usuário
   clientesCreated Cliente[] @relation("ClienteCreatedBy")
@@ -239,10 +259,10 @@ model User {
    * PAGAMENTOS (COMISSÕES FUNCIONÁRIOS POR DIA)
    * =========================
    */
-  employeePayouts     EmployeePayout[] @relation("EmployeePayoutUser")
-  employeePayoutsPaid EmployeePayout[] @relation("EmployeePayoutPaidBy")
-  interPixRequested   InterPixPayment[] @relation("InterPixRequestedBy")
-  cardCashbacks       CardCashbackMonth[] @relation("CardCashbackUser")
+  employeePayouts        EmployeePayout[]    @relation("EmployeePayoutUser")
+  employeePayoutsPaid    EmployeePayout[]    @relation("EmployeePayoutPaidBy")
+  interPixRequested      InterPixPayment[]   @relation("InterPixRequestedBy")
+  cardCashbacks          CardCashbackMonth[] @relation("CardCashbackUser")
   cardCashbacksGenerated CardCashbackMonth[] @relation("CardCashbackGeneratedBy")
 
   /**
@@ -250,7 +270,7 @@ model User {
    * IMPOSTOS (PAGAMENTO MENSAL)
    * =========================
    */
-  taxMonthsPaid TaxMonthPayment[] @relation("TaxMonthPaidBy")
+  taxMonthsPaid  TaxMonthPayment[]  @relation("TaxMonthPaidBy")
   cardDebtsOwned CardDebtCreditor[] @relation("CardDebtOwner")
 
   // ✅ PROTOCOLOS
@@ -258,8 +278,8 @@ model User {
   protocolsUpdated Protocol[] @relation("ProtocolUpdatedBy")
 
   // Um convite por usuário
-  employeeInvite  EmployeeInvite?
-  dividaARecebers DividaAReceber[]
+  employeeInvite          EmployeeInvite?
+  dividaARecebers         DividaAReceber[]
   dividasAReceberEmployee DividaAReceber[] @relation("DividaAReceberEmployee")
 
   // ✅ WALLET (quem atualizou)
@@ -297,8 +317,8 @@ model User {
   avisosResolved Aviso[] @relation("AvisoResolvedBy")
 
   // ✅ BÔNUS MENSAL
-  bonusMonthResults     BonusMonthResult[] @relation("BonusMonthResultUser")
-  bonusMonthResultsPaid BonusMonthResult[] @relation("BonusMonthResultPaidBy")
+  bonusMonthResults     BonusMonthResult[]  @relation("BonusMonthResultUser")
+  bonusMonthResultsPaid BonusMonthResult[]  @relation("BonusMonthResultPaidBy")
   employeeMonthGoals    EmployeeMonthGoal[] @relation("EmployeeMonthGoalUser")
 
   // ✅ Gmail OAuth (token da caixa conectada)
@@ -310,13 +330,13 @@ model User {
 
   latamFillSession LatamFillSession?
 
-  despesasCreated           Despesa[]           @relation("DespesaCreatedBy")
-  despesasRecorrentesCreated DespesaRecorrente[] @relation("DespesaRecorrenteCreatedBy")
-  prejuizosManuaisCreated    PrejuizoManual[]    @relation("PrejuizoManualCreatedBy")
+  despesasCreated            Despesa[]             @relation("DespesaCreatedBy")
+  despesasRecorrentesCreated DespesaRecorrente[]   @relation("DespesaRecorrenteCreatedBy")
+  prejuizosManuaisCreated    PrejuizoManual[]      @relation("PrejuizoManualCreatedBy")
   cotacaoPassagemJobs        CotacaoPassagemJob[]
-  scheduledAlerts            ScheduledAlert[] @relation("ScheduledAlertOwner")
-  scheduledAlertsLinked      ScheduledAlert[] @relation("ScheduledAlertLinkedUser")
-  problemReportsCreated      ProblemReport[]  @relation("ProblemReportCreatedBy")
+  scheduledAlerts            ScheduledAlert[]      @relation("ScheduledAlertOwner")
+  scheduledAlertsLinked      ScheduledAlert[]      @relation("ScheduledAlertLinkedUser")
+  problemReportsCreated      ProblemReport[]       @relation("ProblemReportCreatedBy")
   problemReportUpdates       ProblemReportUpdate[]
 
   @@index([team])
@@ -375,13 +395,13 @@ model EmployeePaymentCard {
   /// dd/mm/aaaa
   birthDate String?
 
-  zip         String?
-  street      String?
-  number      String?
-  complement  String?
-  district    String?
-  city        String?
-  state       String?
+  zip        String?
+  street     String?
+  number     String?
+  complement String?
+  district   String?
+  city       String?
+  state      String?
 
   /// Pré-selecionado na venda como cartão da taxa de embarque
   isDefaultBoarding Boolean @default(false)
@@ -624,9 +644,9 @@ model Cedente {
   latamCreacaoPendente   Boolean @default(false)
   smilesCreacaoPendente  Boolean @default(false)
   liveloCreacaoPendente  Boolean @default(false)
-  latamCreacaoResolvido   Boolean @default(false)
-  smilesCreacaoResolvido  Boolean @default(false)
-  liveloCreacaoResolvido  Boolean @default(false)
+  latamCreacaoResolvido  Boolean @default(false)
+  smilesCreacaoResolvido Boolean @default(false)
+  liveloCreacaoResolvido Boolean @default(false)
 
   /// Encaminhamento do e-mail do cedente para a caixa da empresa já configurado.
   emailRedirecionado     Boolean   @default(false)
@@ -705,6 +725,8 @@ model Cedente {
 
   scheduledAlerts ScheduledAlert[]
   problemReports  ProblemReport[]
+
+  whatsappChats WhatsAppChat[]
 
   @@index([status])
   @@index([ownerId])
@@ -1024,22 +1046,22 @@ model Settings {
   taxEffectiveFrom DateTime?
 
   /// C1 (funcionários): % do PV sem taxa, em basis points (100 = 1,00%).
-  employeeC1Bps Int @default(100)
+  employeeC1Bps                 Int    @default(100)
   /// Bônus sobre excedente vs milheiro de meta (C2): % do excedente em centavos, em bps (3000 = 30,00%).
-  employeeBonusAboveMetaBps Int @default(3000)
+  employeeBonusAboveMetaBps     Int    @default(3000)
   /// Comissão vendedor nas compras (subtotal): bps (100 = 1,00%).
-  vendorCommissionBps Int @default(100)
+  vendorCommissionBps           Int    @default(100)
   /// Bônus por indicação de cedente aprovada (centavos).
-  cedenteReferralBonusCents Int @default(2000)
+  cedenteReferralBonusCents     Int    @default(2000)
   /// Após venda: sugerir finalizar compra se sobrar menos que este total de pontos.
-  finalizeSuggestBelowPoints Int @default(5000)
+  finalizeSuggestBelowPoints    Int    @default(5000)
   /// Milheiro mínimo de cobrança na cotação (centavos) — não vender abaixo.
-  cotacaoMinMilheiroLatamCents  Int @default(0)
-  cotacaoMinMilheiroSmilesCents Int @default(0)
-  cotacaoMinMilheiroAzulCents   Int @default(0)
-  cotacaoMinMilheiroIberiaCents Int @default(0)
+  cotacaoMinMilheiroLatamCents  Int    @default(0)
+  cotacaoMinMilheiroSmilesCents Int    @default(0)
+  cotacaoMinMilheiroAzulCents   Int    @default(0)
+  cotacaoMinMilheiroIberiaCents Int    @default(0)
   /// Palavra-chave da pergunta “cidade favorita” (configurações e troca de responsável).
-  securityCity String @default("Munique")
+  securityCity                  String @default("Munique")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1125,11 +1147,11 @@ model EmailAlertPrefs {
   id String @id @default("default")
 
   /// string[] — ids marcados como alerta
-  alertFilterIds Json @default("[]")
+  alertFilterIds  Json @default("[]")
   /// EmailSavedFilter[] — definições dos filtros de alerta
-  alertFilters   Json @default("[]")
+  alertFilters    Json @default("[]")
   /// EmailAlertActionConfig[]
-  actionConfigs  Json @default("[]")
+  actionConfigs   Json @default("[]")
   /// Record<userId, Record<messageId, iso>> — ignorar/tratar por funcionário
   dismissedByUser Json @default("{}")
 
@@ -1164,7 +1186,9 @@ model Debt {
   createdById String?
   createdBy   User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
-  /** Funcionário ou sócio dono desta dívida (PIX e vínculo). */
+  /**
+   * Funcionário ou sócio dono desta dívida (PIX e vínculo).
+   */
   linkedUserId String?
   linkedUser   User?   @relation("DebtLinkedUser", fields: [linkedUserId], references: [id], onDelete: SetNull)
 
@@ -1185,7 +1209,9 @@ model Debt {
   @@map("debts")
 }
 
-/** PIX da pessoa da dívida (credor), sem precisar ser funcionário. */
+/**
+ * PIX da pessoa da dívida (credor), sem precisar ser funcionário.
+ */
 model PersonDebtCreditor {
   id       String   @id @default(cuid())
   name     String   @unique
@@ -1319,9 +1345,9 @@ model Purchase {
   comissaoCents Int @default(0)
   totalCents    Int @default(0)
 
-  custoMilheiroCents Int @default(0)
-  metaMarkupCents    Int @default(150)
-  metaMilheiroCents  Int @default(0)
+  custoMilheiroCents   Int @default(0)
+  metaMarkupCents      Int @default(150)
+  metaMilheiroCents    Int @default(0)
   caixaViasAereasCents Int @default(0)
 
   saldoPrevistoLatam  Int?
@@ -1340,11 +1366,13 @@ model Purchase {
   liberadoPorId String?
   liberadoPor   User?     @relation("CompraLiberadaPor", fields: [liberadoPorId], references: [id], onDelete: SetNull)
 
-  finalizedAt   DateTime?
-  finalizedById String?
-  finalizedBy   User?     @relation("PurchaseFinalizedBy", fields: [finalizedById], references: [id], onDelete: SetNull)
-  /** Arquivada sem impacto (pontos juntados em outra compra): não gera prejuízo. */
-  finalizeArchived Boolean @default(false)
+  finalizedAt      DateTime?
+  finalizedById    String?
+  finalizedBy      User?     @relation("PurchaseFinalizedBy", fields: [finalizedById], references: [id], onDelete: SetNull)
+  /**
+   * Arquivada sem impacto (pontos juntados em outra compra): não gera prejuízo.
+   */
+  finalizeArchived Boolean   @default(false)
 
   finalSalesCents            Int?
   finalSalesPointsValueCents Int?
@@ -1451,19 +1479,19 @@ model CedenteCommission {
   paidBy   User?     @relation("CedenteCommissionPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
 
   /// Parte do valor gerado que vai para o funcionário (o resto fica com o cedente).
-  employeeShareCents Int @default(0)
-  splitEmployeeUserId String?
-  splitEmployee       User?     @relation("CedenteCommissionSplitEmployee", fields: [splitEmployeeUserId], references: [id], onDelete: SetNull)
-  splitAt             DateTime?
-  splitById           String?
-  splitBy             User?     @relation("CedenteCommissionSplitBy", fields: [splitById], references: [id], onDelete: SetNull)
+  employeeShareCents    Int       @default(0)
+  splitEmployeeUserId   String?
+  splitEmployee         User?     @relation("CedenteCommissionSplitEmployee", fields: [splitEmployeeUserId], references: [id], onDelete: SetNull)
+  splitAt               DateTime?
+  splitById             String?
+  splitBy               User?     @relation("CedenteCommissionSplitBy", fields: [splitById], references: [id], onDelete: SetNull)
   employeeSharePaidAt   DateTime?
   employeeSharePaidById String?
   employeeSharePaidBy   User?     @relation("CedenteCommissionEmployeeSharePaidBy", fields: [employeeSharePaidById], references: [id], onDelete: SetNull)
 
   note String?
 
-  referral CedenteReferral?
+  referral         CedenteReferral?
   interPixPayments InterPixPayment[]
 
   createdAt DateTime @default(now())
@@ -1481,8 +1509,8 @@ model CedenteReferral {
   referrerCedenteId String
   referrerCedente   Cedente @relation("ReferrerCedente", fields: [referrerCedenteId], references: [id], onDelete: Cascade)
 
-  referredCedenteId String @unique
-  referredCedente     Cedente @relation("ReferredCedente", fields: [referredCedenteId], references: [id], onDelete: Cascade)
+  referredCedenteId String  @unique
+  referredCedente   Cedente @relation("ReferredCedente", fields: [referredCedenteId], references: [id], onDelete: Cascade)
 
   referrerCode String
 
@@ -1491,7 +1519,7 @@ model CedenteReferral {
   commissionId String?            @unique
   commission   CedenteCommission? @relation(fields: [commissionId], references: [id], onDelete: SetNull)
 
-  createdAt  DateTime @default(now())
+  createdAt  DateTime  @default(now())
   resolvedAt DateTime?
 
   @@index([referrerCedenteId, createdAt])
@@ -1511,8 +1539,8 @@ model AffiliateCommission {
   saleId String? @unique
   sale   Sale?   @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
-  balcaoOperationId String?          @unique
-  balcaoOperation   BalcaoOperacao?  @relation(fields: [balcaoOperationId], references: [id], onDelete: Cascade)
+  balcaoOperationId String?         @unique
+  balcaoOperation   BalcaoOperacao? @relation(fields: [balcaoOperationId], references: [id], onDelete: Cascade)
 
   purchaseId String?
   purchase   Purchase? @relation(fields: [purchaseId], references: [id], onDelete: SetNull)
@@ -1771,15 +1799,17 @@ model Sale {
   paymentStatus SalePaymentStatus @default(PENDING)
   paidAt        DateTime?
 
-  /** Cancelamento de localizador: multa CPF (não entra no lucro da venda). */
-  canceledAt              DateTime?
-  cancelKeepPassengers    Boolean  @default(true)
-  cancelFineCents         Int      @default(0)
-  cancelFinePerPaxCents   Int      @default(0)
-  cancelFinePaxCount      Int      @default(0)
-  cancelRefundCents       Int      @default(0)
-  cancelFineDividaId      String?
-  cancelRefundDebtId      String?
+  /**
+   * Cancelamento de localizador: multa CPF (não entra no lucro da venda).
+   */
+  canceledAt            DateTime?
+  cancelKeepPassengers  Boolean   @default(true)
+  cancelFineCents       Int       @default(0)
+  cancelFinePerPaxCents Int       @default(0)
+  cancelFinePaxCount    Int       @default(0)
+  cancelRefundCents     Int       @default(0)
+  cancelFineDividaId    String?
+  cancelRefundDebtId    String?
 
   cedenteId String
   cedente   Cedente @relation(fields: [cedenteId], references: [id], onDelete: Restrict)
@@ -1861,9 +1891,9 @@ model BalcaoOperacao {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  supplierCliente Cliente @relation("BalcaoSupplierCliente", fields: [supplierClienteId], references: [id], onDelete: Restrict)
-  finalCliente    Cliente @relation("BalcaoFinalCliente", fields: [finalClienteId], references: [id], onDelete: Restrict)
-  employee        User?   @relation("BalcaoEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  supplierCliente     Cliente              @relation("BalcaoSupplierCliente", fields: [supplierClienteId], references: [id], onDelete: Restrict)
+  finalCliente        Cliente              @relation("BalcaoFinalCliente", fields: [finalClienteId], references: [id], onDelete: Restrict)
+  employee            User?                @relation("BalcaoEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
   affiliateCommission AffiliateCommission?
 
   @@index([team, createdAt])
@@ -1886,12 +1916,12 @@ model EmployeePayout {
   date   String
   userId String
 
-  grossProfitCents Int @default(0)
-  tax7Cents        Int @default(0)
-  feeCents         Int @default(0)
-  netPayCents      Int @default(0)
+  grossProfitCents    Int @default(0)
+  tax7Cents           Int @default(0)
+  feeCents            Int @default(0)
+  netPayCents         Int @default(0)
   /// Abatimento manual no líquido a pagar (não altera C1/C2/C3).
-  discountCents    Int @default(0)
+  discountCents       Int @default(0)
   /// Parte digitada na tela de comissões (sem o desconto automático da dívida).
   manualDiscountCents Int @default(0)
 
@@ -1900,8 +1930,8 @@ model EmployeePayout {
   paidAt   DateTime?
   paidById String?
 
-  user   User  @relation("EmployeePayoutUser", fields: [userId], references: [id], onDelete: Cascade)
-  paidBy User? @relation("EmployeePayoutPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
+  user             User              @relation("EmployeePayoutUser", fields: [userId], references: [id], onDelete: Cascade)
+  paidBy           User?             @relation("EmployeePayoutPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
   interPixPayments InterPixPayment[]
 
   createdAt DateTime @default(now())
@@ -1935,15 +1965,15 @@ model InterPixPayment {
   pixKey      String
   description String
 
-  idempotencyKey     String  @unique
-  codigoSolicitacao  String? @unique
-  tipoRetorno        String?
-  interStatus        String?
-  endToEnd           String?
-  status             String  @default("CREATED")
-  errorMessage       String?
-  rawCreate          Json?
-  rawLast            Json?
+  idempotencyKey    String  @unique
+  codigoSolicitacao String? @unique
+  tipoRetorno       String?
+  interStatus       String?
+  endToEnd          String?
+  status            String  @default("CREATED")
+  errorMessage      String?
+  rawCreate         Json?
+  rawLast           Json?
 
   requestedById String?
   requestedBy   User?   @relation("InterPixRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
@@ -1967,7 +1997,9 @@ model CardDebtCreditor {
   pixTipo  PixTipo?
   chavePix String?
 
-  /** Sócio dono desta dívida de cartões. */
+  /**
+   * Sócio dono desta dívida de cartões.
+   */
   ownerId String?
   owner   User?   @relation("CardDebtOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
@@ -1983,7 +2015,7 @@ model CardDebtCreditor {
 }
 
 model CardDebtPurchase {
-  id         String @id @default(cuid())
+  id         String           @id @default(cuid())
   team       String
   creditorId String
   creditor   CardDebtCreditor @relation(fields: [creditorId], references: [id], onDelete: Cascade)
@@ -2002,14 +2034,14 @@ model CardDebtPurchase {
 }
 
 model CardDebtInstallment {
-  id         String @id @default(cuid())
+  id         String           @id @default(cuid())
   purchaseId String
   purchase   CardDebtPurchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
 
   n           Int
-  dueDate     DateTime @db.Date
+  dueDate     DateTime  @db.Date
   amountCents Int
-  status      String   @default("OPEN")
+  status      String    @default("OPEN")
   /// OPEN | PAID
   paidAt      DateTime?
   paidVia     String?
@@ -2236,12 +2268,12 @@ model DividaAReceber {
   employeeUser   User?   @relation("DividaAReceberEmployee", fields: [employeeUserId], references: [id], onDelete: SetNull)
 
   /// Percentual do lucro diário sem taxa de embarque, em basis points (1500 = 15%).
-  dailyProfitBps Int @default(0)
+  dailyProfitBps Int     @default(0)
   /// YYYY-MM-DD — a partir deste dia o desconto automático começa.
-  startsOn String?
+  startsOn       String?
 
-  rates EmployeeDebtRate[]
-  payments DividaAReceberPagamento[]
+  rates      EmployeeDebtRate[]
+  payments   DividaAReceberPagamento[]
   dayCharges EmployeeDebtDayCharge[]
 
   createdAt DateTime @default(now())
@@ -2369,8 +2401,8 @@ enum AvisoStatus {
 
 enum AvisoAudience {
   GROUP // todo o grupo
-  USER  // pessoa específica
-  SELF  // só para mim
+  USER // pessoa específica
+  SELF // só para mim
 }
 
 model AgendaEvent {
@@ -2438,10 +2470,10 @@ model AgendaAudit {
 }
 
 model AgendaHoliday {
-  id     String @id @default(cuid())
-  team   String
+  id      String @id @default(cuid())
+  team    String
   dateISO String
-  name   String
+  name    String
 
   validatedAt   DateTime @default(now())
   validatedById String
@@ -2502,8 +2534,8 @@ model AgendaSwapRequest {
 /// Fila de assinatura: equipe coloca o cedente, admin marca LATAM Pass e Livelo e conclui.
 /// Ao fechar (concludedAt + resultado: concluído, negado ou sem resposta) sai da fila.
 model FilaAssinatura {
-  id     String @id @default(cuid())
-  team   String
+  id   String @id @default(cuid())
+  team String
 
   cedenteId String
   cedente   Cedente @relation(fields: [cedenteId], references: [id], onDelete: Cascade)
@@ -2529,7 +2561,7 @@ model FilaAssinatura {
 
 /// Admin trava ou libera o preenchimento deste mês e do próximo.
 model AgendaFillLock {
-  id     String @id @default(cuid())
+  id     String  @id @default(cuid())
   team   String
   month  String
   locked Boolean
@@ -2633,14 +2665,14 @@ model WorkSession {
 }
 
 model AttendancePeriodSetting {
-  id   String @id @default(cuid())
-  team String
+  id    String @id @default(cuid())
+  team  String
   month String
 
   startISO       String
   endISO         String
-  weeklyHoursMin Float @default(20)
-  bonusCents     Int   @default(20000)
+  weeklyHoursMin Float  @default(20)
+  bonusCents     Int    @default(20000)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2656,10 +2688,10 @@ model AttendanceEmissionCredit {
   userId String
   user   User   @relation("AttendanceCreditUser", fields: [userId], references: [id], onDelete: Cascade)
 
-  saleId String @unique
+  saleId  String  @unique
   dateISO String
-  hours  Float  @default(1)
-  note   String?
+  hours   Float   @default(1)
+  note    String?
 
   createdAt DateTime @default(now())
 
@@ -2674,15 +2706,15 @@ model AttendanceAward {
   userId String
   user   User   @relation("AttendanceAwardUser", fields: [userId], references: [id], onDelete: Cascade)
 
-  score           Float
-  declaredHours   Float
-  fulfilledHours  Float
-  creditHours     Float
-  attendance      Float
-  bonusCents      Int
-  breakdown       Json?
+  score          Float
+  declaredHours  Float
+  fulfilledHours Float
+  creditHours    Float
+  attendance     Float
+  bonusCents     Int
+  breakdown      Json?
 
-  computedAt DateTime @default(now())
+  computedAt DateTime  @default(now())
   paidAt     DateTime?
   paidById   String?
   paidBy     User?     @relation("AttendanceAwardPaidBy", fields: [paidById], references: [id], onDelete: SetNull)
@@ -2696,16 +2728,16 @@ model AttendanceAward {
 }
 
 model BonusMonthSetting {
-  id   String @id @default(cuid())
-  team String
+  id    String @id @default(cuid())
+  team  String
   month String // YYYY-MM
 
   isActive Boolean @default(false)
 
-  teamBonusActive        Boolean @default(true)
-  salesBonusActive       Boolean @default(true)
-  recruitBonusActive     Boolean @default(true)
-  attendanceBonusActive  Boolean @default(true)
+  teamBonusActive       Boolean @default(true)
+  salesBonusActive      Boolean @default(true)
+  recruitBonusActive    Boolean @default(true)
+  attendanceBonusActive Boolean @default(true)
 
   /// Meta de faturamento (PV sem taxa) do mês, em centavos
   revenueGoalCents Int @default(0)
@@ -2733,7 +2765,7 @@ model EmployeeMonthGoal {
   bonusCents     Int @default(0)
 
   /// Quantas contas de cedente aprovadas (não excluídas) a pessoa precisa trazer
-  recruitGoalCount Int @default(0)
+  recruitGoalCount  Int @default(0)
   /// Bônus em centavos para essa quantidade (proporcional ao que entrou no mês)
   recruitBonusCents Int @default(0)
 
@@ -2761,7 +2793,7 @@ model BonusMonthResult {
   /// { c2ShareCents, volumeShareCents, accountsShareCents, equalShareCents, metrics, poolCents, ... }
   breakdown Json?
 
-  computedAt DateTime @default(now())
+  computedAt DateTime  @default(now())
   paidAt     DateTime?
   paidById   String?
 
@@ -2813,7 +2845,7 @@ model DespesaRecorrente {
   active Boolean @default(true)
 
   createdById String?
-  createdBy   User? @relation("DespesaRecorrenteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy   User?   @relation("DespesaRecorrenteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   despesas Despesa[]
 
@@ -2843,7 +2875,7 @@ model Despesa {
   recurring   DespesaRecorrente? @relation(fields: [recurringId], references: [id], onDelete: SetNull)
 
   createdById String?
-  createdBy   User? @relation("DespesaCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy   User?   @relation("DespesaCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2867,7 +2899,7 @@ model PrejuizoManual {
   canceledAt DateTime?
 
   createdById String?
-  createdBy   User? @relation("PrejuizoManualCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy   User?   @relation("PrejuizoManualCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2935,9 +2967,9 @@ model CotacaoPassagemJob {
   returnTo      String?
   returnDays    Int?
 
-  quoteMiles            Int @default(0)
-  quoteMilheiroCents    Int @default(0)
-  quoteBoardingFeeCents Int @default(0)
+  quoteMiles            Int   @default(0)
+  quoteMilheiroCents    Int   @default(0)
+  quoteBoardingFeeCents Int   @default(0)
   quoteCia              Json?
 
   filterMaxDurationMin Int?
@@ -2956,9 +2988,9 @@ model CotacaoPassagemJob {
 }
 
 model CotacaoPassagemSearch {
-  id    String              @id @default(cuid())
+  id    String             @id @default(cuid())
   jobId String
-  job   CotacaoPassagemJob  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job   CotacaoPassagemJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   direction  String
   originIata String
@@ -2989,7 +3021,9 @@ model CotacaoPassagemSearch {
   @@map("cotacao_passagem_searches")
 }
 
-/** Conta Telegram do funcionário (login com código do app) para ler conversas. */
+/**
+ * Conta Telegram do funcionário (login com código do app) para ler conversas.
+ */
 model TelegramAccount {
   id     String @id @default(cuid())
   team   String
@@ -2999,7 +3033,9 @@ model TelegramAccount {
   phone          String
   sessionEnc     String  @default("")
   phoneCodeHash  String?
-  /** App em my.telegram.org — usado se não houver env na Vercel. */
+  /**
+   * App em my.telegram.org — usado se não houver env na Vercel.
+   */
   apiId          Int     @default(0)
   apiHashEnc     String  @default("")
   status         String  @default("PENDING")
@@ -3016,18 +3052,20 @@ model TelegramAccount {
   @@map("telegram_accounts")
 }
 
-/** Extrações confirmadas — few-shot para a emissão atual no Telegram. */
+/**
+ * Extrações confirmadas — few-shot para a emissão atual no Telegram.
+ */
 model TelegramEmissionExample {
-  id     String @id @default(cuid())
+  id     String  @id @default(cuid())
   team   String
   userId String?
 
-  origin         String @default("")
-  destination    String @default("")
-  outbound       String @default("")
-  expectedCount  Int    @default(0)
-  chatSnippet    String @default("")
-  passengerText  String @default("")
+  origin        String @default("")
+  destination   String @default("")
+  outbound      String @default("")
+  expectedCount Int    @default(0)
+  chatSnippet   String @default("")
+  passengerText String @default("")
 
   createdAt DateTime @default(now())
 
@@ -3036,12 +3074,16 @@ model TelegramEmissionExample {
   @@map("telegram_emission_examples")
 }
 
-/** Vendas (milhas) agrupadas por hora do dia (Recife), um registro por time/dia. Cache para a análise por horário. */
+/**
+ * Vendas (milhas) agrupadas por hora do dia (Recife), um registro por time/dia. Cache para a análise por horário.
+ */
 model SalesHourlyDay {
   id         String   @id @default(cuid())
   team       String
   day        String
-  /** 24 posições: { count, pax, points, valueCents } — valor sem taxa de embarque. */
+  /**
+   * 24 posições: { count, pax, points, valueCents } — valor sem taxa de embarque.
+   */
   hours      Json
   computedAt DateTime @default(now())
 
@@ -3049,17 +3091,23 @@ model SalesHourlyDay {
   @@map("sales_hourly_days")
 }
 
-/** Pedido do parceiro Voar Fácil lido pela extensão (voos + passageiros) e dados para preencher a emissão. */
+/**
+ * Pedido do parceiro Voar Fácil lido pela extensão (voos + passageiros) e dados para preencher a emissão.
+ */
 model VoarFacilOrder {
   id          String   @id @default(cuid())
   team        String
   createdById String?
-  /** Hash do link (32 hex). */
+  /**
+   * Hash do link (32 hex).
+   */
   code        String
   pedido      String?
   url         String
   data        Json
-  /** Dados da venda para preencher o formulário "Emitido". */
+  /**
+   * Dados da venda para preencher o formulário "Emitido".
+   */
   fill        Json?
   saleId      String?
   createdAt   DateTime @default(now())
@@ -3070,7 +3118,9 @@ model VoarFacilOrder {
   @@map("voarfacil_orders")
 }
 
-/** Alerta agendado pessoal (só quem criou vê). Datas em YYYY-MM-DD (Recife). */
+/**
+ * Alerta agendado pessoal (só quem criou vê). Datas em YYYY-MM-DD (Recife).
+ */
 model ScheduledAlert {
   id              String   @id @default(uuid())
   team            String
@@ -3108,8 +3158,8 @@ model ProblemReport {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
-  cedente   Cedente @relation(fields: [cedenteId], references: [id], onDelete: Cascade)
-  createdBy User?   @relation("ProblemReportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  cedente   Cedente               @relation(fields: [cedenteId], references: [id], onDelete: Cascade)
+  createdBy User?                 @relation("ProblemReportCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   updates   ProblemReportUpdate[]
 
   @@index([team, status])
@@ -3163,13 +3213,16 @@ model EmissorInvite {
   @@map("emissor_invites")
 }
 
-
-/** Sessão do painel do bot LF Viagens (chatbot.lfviagens.com), entregue pela extensão. Um por time. */
+/**
+ * Sessão do painel do bot LF Viagens (chatbot.lfviagens.com), entregue pela extensão. Um por time.
+ */
 model LfBotConnection {
   id   String @id @default(cuid())
   team String @unique
 
-  /** Cookies do painel (JSON {nome: valor}) criptografados com AES-GCM. */
+  /**
+   * Cookies do painel (JSON {nome: valor}) criptografados com AES-GCM.
+   */
   cookiesEnc String @default("")
   status     String @default("OK") // OK | EXPIRED
 
@@ -3183,4 +3236,80 @@ model LfBotConnection {
   lastToggleTo      Boolean?
 
   updatedAt DateTime @updatedAt
+}
+
+/**
+ * Mensagens enviadas pela API oficial do WhatsApp (Meta). Serve de histórico e evita reenvio sem querer.
+ */
+/// Conversa do WhatsApp oficial (uma por número). waId é o número canônico (55 + DDD + 9 dígitos).
+model WhatsAppChat {
+  id String @id @default(cuid())
+
+  waId    String  @unique
+  /**
+   * Número exato que a Meta usa para esse contato (pode vir sem o 9). Respostas vão para ele.
+   */
+  replyTo String
+  /**
+   * Nome do perfil do WhatsApp do contato.
+   */
+  name    String?
+
+  cedenteId String?
+  cedente   Cedente? @relation(fields: [cedenteId], references: [id], onDelete: SetNull)
+
+  lastMessageAt      DateTime  @default(now())
+  lastMessagePreview String?
+  /**
+   * Última mensagem recebida: abre a janela de 24 h para responder com texto livre.
+   */
+  lastInboundAt      DateTime?
+  unread             Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages WhatsAppMessage[]
+
+  @@index([lastMessageAt])
+}
+
+model WhatsAppMessage {
+  id String @id @default(cuid())
+
+  chatId String?
+  chat   WhatsAppChat? @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  direction String  @default("OUT") // IN | OUT
+  /**
+   * Número do outro lado (destino quando OUT, remetente quando IN).
+   */
+  to        String
+  /**
+   * text | template | image | document | audio | video | sticker | location | ...
+   */
+  type      String  @default("template")
+  body      String?
+  template  String?
+
+  mediaId       String?
+  mediaMime     String?
+  mediaFilename String?
+
+  /**
+   * Ex.: "cedente_commission" + id da comissão.
+   */
+  refType String?
+  refId   String?
+
+  status String  @default("SENT") // SENT | DELIVERED | READ | FAILED | RECEIVED
+  wamid  String? @unique
+  error  String?
+
+  sentByLogin String?
+  createdAt   DateTime @default(now())
+
+  @@index([chatId, createdAt])
+  @@index([refType, refId])
+  @@index([createdAt])
 }
