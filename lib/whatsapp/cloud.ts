@@ -46,7 +46,10 @@ function friendlyError(code: number | undefined, message: string) {
   if (code === 131056) return "Muitas mensagens para o mesmo número em pouco tempo. Tente de novo daqui a pouco.";
   if (code === 131051) return "Esse tipo de mensagem não é aceito pelo WhatsApp.";
   if (code === 131052 || code === 131053) return "Não deu para enviar o arquivo. Tente outro formato ou um arquivo menor.";
-  return message || "A Meta recusou a mensagem.";
+  if (code === 10 || code === 200 || code === 131005 || /authorization/i.test(message)) {
+    return "O token não tem permissão nessa conta do WhatsApp: dê ao usuário do sistema controle total da conta do WhatsApp (Business → Contas do WhatsApp) e gere o token de novo.";
+  }
+  return `${message || "A Meta recusou a mensagem."}${code ? ` (código ${code})` : ""}`;
 }
 
 function apiBase() {
