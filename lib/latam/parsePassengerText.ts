@@ -355,9 +355,12 @@ function stripGenderTokensFromName(full: string): {
   const parts = sanitizeLatamName(full).split(/\s+/).filter(Boolean);
   let gender: "M" | "F" | null = null;
   const kept: string[] = [];
-  for (const part of parts) {
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
     const g = parseGenderToken(part);
-    if (g && parts.length > 1) {
+    // "F"/"M" solto no meio do nome é inicial ("Angela Caroline L F Soares"); só no fim é sexo
+    const isInitial = part.replace(/\./g, "").length === 1 && i < parts.length - 1;
+    if (g && parts.length > 1 && !isInitial) {
       gender = gender || g;
       continue;
     }
@@ -721,10 +724,25 @@ function preprocessPassengerText(raw: string): string {
       /@$/.test(user) ? all : `${pre}${user}@${host.toLowerCase()}.${tld.toLowerCase()}`
   );
 
+  // Tipo/quantidade de pax ("ADT", "Tipo: ADT", "2 ADT", "1 CHD") não é nome nem passageiro extra
+  t = t.replace(
+    /^[^\S\n]*(?:tipo\s*[:\-–=]?\s*)?(?:\d+\s*x?\s*)?(?:adt|adl|chd|inf|adultos?|crian[cç]as?|beb[eê]s?)(?:\s*[:\-–=]?\s*\d+)?[^\S\n]*(?:\n|$)/gim,
+    ""
+  );
+  // "Maurilucio Brandao ADT 26/10/1959" → tira o tipo do meio da linha
+  t = t.replace(/(^|[^\S\n]|[(\[])(?:ADT|ADL|CHD|INF)(?=$|[^\S\n]|[)\],;:.\-])[)\]]?/gim, "$1");
+
   // Colapsa espaços repetidos (mantém quebras de linha)
   t = t.replace(/[^\S\n]+/g, " ");
   t = t.replace(/ *\n */g, "\n");
   t = t.replace(/\n{3,}/g, "\n\n");
+
+  // "Nome: X\n\nSobrenome: Y\n\nCPF: …" — linha em branco antes de rótulo de continuação
+  // não separa passageiro (senão "Sobrenome" vira o nome de um pax novo)
+  t = t.replace(
+    /\n[^\S\n]*\n+(?=[^\S\n]*(?:sobrenome|cpf|nascimento|nasc|dn|sexo|g[eê]nero|e-?mail|telefone|tel|celular|cel|rg|passaporte|nacionalidade|documento)\s*[:\-–=])/gi,
+    "\n"
+  );
 
   // Horário de bolha do Zap (14:51) — não é dado de pax
   t = t.replace(/^\s*\d{1,2}:\d{2}\s*$/gm, "");
@@ -1300,14 +1318,14 @@ function explodeDensePassengerLine(text: string): string | null {
   if (dates.length < 2 && cpfs.length < 2) return null;
 
   let out = compact;
-  // Nome + data → linhas separadas
+  // Nome + data → linhas separadas (aceita iniciais: "Angela Caroline L F Soares")
   out = out.replace(
-    /([A-Za-zÀ-ÿ]{2,}(?:\s+[A-Za-zÀ-ÿ]{2,}){1,5})\s+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/g,
+    /([A-Za-zÀ-ÿ]{2,}(?:\s+[A-Za-zÀ-ÿ]{1,}\.?){1,7})\s+(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/g,
     "\n$1\n$2"
   );
-  // Data + CPF → linhas separadas (evita blob 080782719…)
+  // Data (+ sexo) + CPF → linhas separadas (evita blob 080782719…); o sexo fica com a data
   out = out.replace(
-    /(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})\s+(CPF\s*)?(\d{3}\.?\d{3}\.?\d{3}[\-.]?\d{2}|\d{11})/gi,
+    /(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}(?:\s+(?:[MF]|masc\w*|fem\w*)\.?)?)\s+(CPF\s*)?(\d{3}\.?\d{3}\.?\d{3}[\-.]?\d{2}|\d{11})/gi,
     "$1\n$2$3"
   );
   // Nome + CPF (sem data na frente)
@@ -1511,6 +1529,10 @@ export function passengerParseNeedsAi(
   if (real.some((p) => !p.birthDate || !p.firstName)) return true;
   const raw = String(rawText || "").trim();
   if (!real.length && (expected > 0 || raw.length > 12)) {
+    return true;
+  }
+  // Mais CPFs válidos no texto do que pax lidos → faltou alguém (independe da cota do voo)
+  if (new Set(extractCpfsFromSource(raw).filter((c) => isValidCpf(c))).size > real.length) {
     return true;
   }
   // Cota do voo (2 ADT etc.) NÃO é motivo para inventar/clonar quem não está no texto.

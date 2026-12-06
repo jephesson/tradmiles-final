@@ -190,7 +190,7 @@ function mapAiPassenger(
 /** OpenAI só quando o regex não bastar. Retorna null se API/chave falhar. */
 export async function interpretPassengersWithAI(
   text: string,
-  opts?: { expectedCount?: number; emissionHint?: string }
+  opts?: { expectedCount?: number; emissionHint?: string; timeoutMs?: number }
 ): Promise<ParsedPassenger[] | null> {
   const apiKey = process.env.OPENAI_API_KEY || process.env.DOCUMENT_AI_API_KEY || "";
   if (!apiKey) return null;
@@ -219,6 +219,7 @@ export async function interpretPassengersWithAI(
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
+    ...(opts?.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
     body: JSON.stringify({
       model,
       temperature: 0,
@@ -310,6 +311,54 @@ function fillCpfFromRegex(
   });
 }
 
+/** Datas DD/MM/AAAA (ou com - e .) escritas no texto, em ISO. */
+function datesWrittenInText(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of String(text || "").matchAll(/\b(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{2,4})\b/g)) {
+    const iso = toISODate(m[1], m[2], m[3]);
+    if (iso) out.add(iso);
+  }
+  return out;
+}
+
+function withBirth(p: ParsedPassenger, iso: string | null): ParsedPassenger {
+  return { ...p, birthDate: iso, birthDateBR: toBRDate(iso), birthDateLatam: toLatamDate(iso) };
+}
+
+/**
+ * Resultado da IA conferido com o texto e com a leitura por regras:
+ * - CPF da IA só vale se estiver escrito no texto (mapAiPassenger já garante);
+ * - nascimento que não aparece no texto é trocado pelo da leitura por regras (mesmo nome);
+ * - quem a leitura por regras achou com CPF real e a IA esqueceu entra na lista.
+ */
+export function reconcileAiWithRegex(
+  ai: ParsedPassenger[],
+  regex: ParsedPassenger[],
+  text: string
+): ParsedPassenger[] {
+  const written = datesWrittenInText(text);
+  const regexReal = regex.filter((r) => r.firstName && r.birthDate);
+  const checked = ai
+    .filter((p) => p.firstName)
+    .map((p) => {
+      const same = regexReal.find((r) => nameKey(r) === nameKey(p));
+      if (p.birthDate && (written.has(p.birthDate) || !written.size)) return p;
+      // Data inventada ou mal lida pela IA → usa a da leitura por regras, se houver
+      return same?.birthDate ? withBirth(p, same.birthDate) : withBirth(p, null);
+    })
+    .filter((p) => p.birthDate);
+
+  const merged = collapseDuplicatePassengers(fillCpfFromRegex(checked, regex));
+  const cpfs = new Set(merged.filter((p) => p.cpf && !p.cpfGenerated).map((p) => p.cpf));
+  for (const r of regexReal) {
+    if (!r.cpf || r.cpfGenerated || cpfs.has(r.cpf)) continue;
+    if (merged.some((p) => nameKey(p) === nameKey(r))) continue;
+    merged.push(r);
+    cpfs.add(r.cpf);
+  }
+  return collapseDuplicatePassengers(merged);
+}
+
 /**
  * Regex primeiro; se ficar incompleto (faltou data, gente a mais/a menos), tenta OpenAI.
  * Se a IA falhar, mantém o resultado do regex (não quebra o fluxo).
@@ -317,13 +366,49 @@ function fillCpfFromRegex(
 export async function parsePassengerTextWithFallback(
   raw: string,
   titular?: TitularContact | null,
-  opts?: { expectedCount?: number; emissionHint?: string; travelDate?: string | null }
+  opts?: {
+    expectedCount?: number;
+    emissionHint?: string;
+    travelDate?: string | null;
+    /** Sempre lê com a IA e usa as regras só para conferir (Telegram). */
+    alwaysAi?: boolean;
+  }
 ): Promise<{
   passengers: ParsedPassenger[];
   source: "regex" | "openai";
 }> {
   const regex = parsePassengerText(raw, titular, opts?.travelDate);
   const expected = Math.max(0, Math.trunc(Number(opts?.expectedCount) || 0));
+
+  if (opts?.alwaysAi && raw.trim()) {
+    try {
+      const ai = await interpretPassengersWithAI(raw, {
+        expectedCount: expected,
+        emissionHint: opts.emissionHint,
+        timeoutMs: 30_000,
+      });
+      if (ai?.length) {
+        const checked = reconcileAiWithRegex(ai, regex, raw).map((p) => {
+          const same = regex.find((r) => nameKey(r) === nameKey(p));
+          return {
+            ...p,
+            email: p.email || same?.email || titular?.email || null,
+            phone: p.phone || same?.phone || titular?.phone || null,
+          };
+        });
+        if (checked.length) {
+          return {
+            passengers: sortPassengersAdultChildInfant(checked, opts.travelDate),
+            source: "openai",
+          };
+        }
+      }
+    } catch (e) {
+      console.error("passengers ai:", e);
+    }
+    // IA fora do ar ou sem resposta: fica a leitura por regras
+    return { passengers: regex, source: "regex" };
+  }
 
   const needsAi = passengerParseNeedsAi(regex, expected, raw);
   if (!raw.trim() || !needsAi) {

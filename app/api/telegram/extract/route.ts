@@ -6,7 +6,6 @@ import {
   emissionExtractInstructions,
   type TelegramEmission,
 } from "@/lib/telegram/emission";
-import { examplesAsFewShot, loadEmissionExamples } from "@/lib/telegram/matchEmission";
 import { mapTelegramError, readTelegramMessages } from "@/lib/telegram/mtproto";
 import { extractPassengersFromImages } from "@/lib/documents/extractWithVision";
 import {
@@ -83,11 +82,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const examples = await loadEmissionExamples(sess.team, emission);
-    const few = examplesAsFewShot(examples);
-    const emissionHint = [emissionExtractInstructions(emission), few ? `Aprendizado:\n${few}` : ""]
-      .filter(Boolean)
-      .join("\n\n");
+    // Sem "aprendizado" com extrações antigas: elas são salvas sem revisão e ensinavam a IA a
+    // repetir erros (passageiro faltando, "ADT" no sobrenome). A leitura vale só pelo texto.
+    const emissionHint = emissionExtractInstructions(emission);
 
     const chatText = result.texts.join("\n\n").trim();
     const salePromise = wantSale
@@ -98,7 +95,7 @@ export async function POST(req: Request) {
       : Promise.resolve(null);
     const [parsedChat, fromVision] = await Promise.all([
       chatText
-        ? parsePassengerTextWithFallback(chatText, null, { expectedCount, emissionHint })
+        ? parsePassengerTextWithFallback(chatText, null, { expectedCount, emissionHint, alwaysAi: true })
         : Promise.resolve({ passengers: [] }),
       result.images.length ? parseTelegramEmissionFromImages(result.images) : Promise.resolve(null),
     ]);
