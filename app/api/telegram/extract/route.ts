@@ -14,13 +14,20 @@ import {
   dedupePassengerText,
 } from "@/lib/documents/formatPassengerBlock";
 import { parsePassengerTextWithFallback } from "@/lib/latam/interpretPassengersWithAI";
-import { formatParsedPassengerText } from "@/lib/latam/parsePassengerText";
 import {
   mergeParsedFlights,
   parseTelegramEmission,
   parseTelegramEmissionFromImages,
 } from "@/lib/telegram/parseEmission";
 import { parseSaleFromEmission } from "@/lib/telegram/parseSaleFromEmission";
+
+import { getFillSession, setFillSession } from "@/lib/latam/fillSessionStore";
+import {
+  collapseDuplicatePassengers,
+  formatParsedPassengerText,
+  parsePassengerText,
+  sortPassengersAdultChildInfant,
+} from "@/lib/latam/parsePassengerText";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -138,6 +145,44 @@ export async function POST(req: Request) {
     }
 
     const sale = await salePromise;
+
+    // Deixa a extensão da LATAM pronta já com os passageiros e o voo lidos agora.
+    // O cartão escolhido antes continua; o assistente da venda grava de novo ao chegar na extensão.
+    try {
+      const paxForExt = collapseDuplicatePassengers(
+        (parsedChat.passengers.length
+          ? parsedChat.passengers
+          : parsePassengerText(passengerText, null, flight?.outbound || null)
+        ).filter((p) => p.firstName && p.birthDate)
+      );
+      if (paxForExt.length) {
+        const prev = await getFillSession(sess.id);
+        await setFillSession({
+          userId: sess.id,
+          team: sess.team,
+          useExtension: true,
+          passengers: sortPassengersAdultChildInfant(paxForExt, flight?.outbound || null),
+          paymentCardId: prev?.paymentCardId ?? null,
+          saleHint: null,
+          context: {
+            source: "telegram",
+            saleKey: null,
+            origin: flight?.origin || null,
+            destination: flight?.destination || null,
+            outbound: flight?.outbound || null,
+            inbound: flight?.inbound || null,
+            outboundDep: flight?.outboundDep || null,
+            outboundArr: flight?.outboundArr || null,
+            inboundDep: flight?.inboundDep || null,
+            inboundArr: flight?.inboundArr || null,
+            preparedAt: new Date().toISOString(),
+            preparedBy: sess.login,
+          },
+        });
+      }
+    } catch (e) {
+      console.error("telegram → extensão:", e);
+    }
 
     return NextResponse.json({
       ok: true,

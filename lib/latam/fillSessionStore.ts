@@ -13,6 +13,8 @@ export type LatamFillSession = {
 
 /** O que a extensão mostra para conferir antes de preencher na LATAM. */
 export type FillSessionContext = {
+  /** "telegram" = gravada pela leitura do Telegram, antes de o assistente da venda abrir. */
+  source?: "telegram" | null;
   saleKey?: string | null;
   clienteNome?: string | null;
   cedenteNome?: string | null;

@@ -1385,7 +1385,10 @@ export default function BiometriaWizardModal({
         const pax: Array<{ firstName?: string; lastName?: string }> = Array.isArray(d.passengers)
           ? d.passengers
           : [];
-        if (d.useExtension && pax.length && ctx.saleKey !== saleKeyRef.current) {
+        // Gravada agora pela leitura do Telegram desta venda: não é de outra emissão
+        const fromThisTelegram =
+          ctx.source === "telegram" && (pendingTelegramPrep.current || Boolean(telegramPrefill));
+        if (d.useExtension && pax.length && ctx.saleKey !== saleKeyRef.current && !fromThisTelegram) {
           setStaleExt({
             at: ctx.preparedAt || (d.updatedAt ? new Date(d.updatedAt).toISOString() : null),
             names: pax.map((p) => [p.firstName, p.lastName].filter(Boolean).join(" ")),
